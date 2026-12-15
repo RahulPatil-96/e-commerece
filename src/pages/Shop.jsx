@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { SlidersHorizontal, X, Search, Check, ChevronLeft, ChevronRight, PackageSearch, Sparkles } from 'lucide-react';
+import { SlidersHorizontal, X, Search, Check, ChevronLeft, ChevronRight, PackageSearch, Sparkles, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import { useCart } from '@/lib/cartContext';
 import ProductCard from '@/components/ProductCard';
@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 export default function Shop() {
   const [products, setProducts] = useState(/** @type {any[]} */([]));
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const [sort, setSort] = useState('newest');
   const [showFilters, setShowFilters] = useState(false);
@@ -49,6 +51,7 @@ export default function Shop() {
 
   useEffect(() => {
     setLoading(true);
+    setLoadError('');
     const params = {};
     if (activeCategory !== 'All') params.category = activeCategory;
     apiClient.entities.Product.filter(params, '-created_date', 200)
@@ -56,8 +59,13 @@ export default function Shop() {
         const allow = mode === 'wholesale' ? ['wholesale', 'both'] : ['retail', 'both'];
         setProducts(data.filter(/** @param {any} p */ (p) => allow.includes(p.audience || 'both')));
       })
+      .catch(error => {
+        console.error('Failed to load shop products:', error);
+        setProducts([]);
+        setLoadError('Products could not be loaded. Check your connection and try again.');
+      })
       .finally(() => setLoading(false));
-  }, [activeCategory, mode]);
+  }, [activeCategory, mode, retryCount]);
 
   const availableMaterials = useMemo(() => {
     const set = new Set();
@@ -408,6 +416,19 @@ export default function Shop() {
               {[...Array(6)].map((_, i) => (
                 <div key={i} className="aspect-[4/5] bg-secondary animate-pulse rounded-3xl" />
               ))}
+            </div>
+          ) : loadError ? (
+            <div role="alert" className="rounded-xl border border-border bg-card px-6 py-16 text-center">
+              <AlertCircle className="mx-auto h-10 w-10 text-muted-foreground" />
+              <h2 className="mt-4 text-lg font-semibold text-foreground">We couldn’t load the catalog</h2>
+              <p className="mt-2 text-sm text-muted-foreground">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => setRetryCount(count => count + 1)}
+                className="mt-5 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <RefreshCw className="h-4 w-4" /> Try again
+              </button>
             </div>
           ) : sorted.length === 0 ? (
             <div className="text-center py-24 bg-card rounded-3xl border border-border/80 shadow-soft p-8 space-y-4">

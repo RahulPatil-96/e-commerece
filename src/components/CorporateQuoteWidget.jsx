@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, X, Send, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Building2, X, Send, CheckCircle2 } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
@@ -48,35 +48,33 @@ export default function CorporateQuoteWidget() {
       <div className="fixed bottom-6 right-6 z-40">
         <button
           onClick={() => setOpen(true)}
-          className="group relative flex items-center gap-2.5 bg-primary text-primary-foreground hover:bg-accent hover:text-accent-foreground px-5 py-3.5 rounded-full shadow-lift border border-white/20 transition-all duration-300 hover:scale-105 active:scale-95"
-          data-cursor-text="Quote"
+          className="flex items-center gap-2 bg-primary text-primary-foreground hover:bg-accent hover:text-accent-foreground px-4 py-2.5 rounded-xl shadow-md border border-white/15 transition-colors"
         >
-          <Building2 className="w-4 h-4 text-accent group-hover:text-accent-foreground transition-colors" />
-          <span className="text-xs font-semibold uppercase tracking-wider">Corporate Quote</span>
-          <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+          <Building2 className="w-4 h-4 text-accent" />
+          <span className="text-xs font-semibold">Corporate Quote</span>
         </button>
       </div>
 
-      {/* Expandable Consultation Modal */}
+      {/* Consultation Modal */}
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setOpen(false)}>
           <div
-            className="w-full max-w-lg bg-card border border-border/80 rounded-3xl shadow-lift overflow-hidden animate-scale-in"
+            className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="p-6 bg-primary text-primary-foreground flex items-center justify-between border-b border-white/10">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-accent-soft flex items-center justify-center text-accent">
-                  <Sparkles className="w-5 h-5" />
+            <div className="px-6 py-4 bg-primary text-primary-foreground flex items-center justify-between border-b border-white/10">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center text-accent">
+                  <Building2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-serif-display text-lg font-bold text-white">Corporate Quote Assistant</h3>
-                  <p className="text-xs text-primary-foreground/70 font-light">Instant Wholesale Pricing & Consultation</p>
+                  <h3 className="font-serif-display text-base font-bold text-white">Corporate Quote Request</h3>
+                  <p className="text-xs text-primary-foreground/70">Bulk pricing & custom branding estimate</p>
                 </div>
               </div>
-              <button onClick={() => setOpen(false)} className="p-2 rounded-full hover:bg-white/10 text-white">
-                <X className="w-5 h-5" />
+              <button onClick={() => setOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10 text-white" aria-label="Close">
+                <X className="w-4 h-4" />
               </button>
             </div>
 

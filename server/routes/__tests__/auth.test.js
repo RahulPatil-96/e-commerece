@@ -2,7 +2,7 @@
  * Auth Route Unit Tests
  * Tests for registration, login, OTP verification, password reset flows.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock dependencies
 vi.mock('../../db.js', () => ({
@@ -29,7 +29,57 @@ describe('Auth Module', () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   describe('User Registration', () => {
+    it('activates new accounts and returns a login token without sending verification OTP', async () => {
+      vi.stubEnv('JWT_SECRET', 'auth-route-test-secret');
+      query.mockImplementation(async (sql, params) => {
+        if (sql.startsWith('SELECT id FROM users')) {
+          return { rows: [] };
+        }
+
+        if (sql.startsWith('INSERT INTO users')) {
+          return {
+            rows: [{
+              id: 42,
+              email: params[0],
+              role: 'user',
+              is_verified: true,
+            }],
+          };
+        }
+
+        throw new Error(`Unexpected query: ${sql}`);
+      });
+
+      const { default: authRouter } = await import('../auth.js');
+      const registerRoute = authRouter.stack.find((layer) => layer.route?.path === '/register');
+      const response = {
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      };
+
+      await registerRoute.route.stack[0].handle(
+        { body: { email: 'NewUser@Example.com', password: 'securePassword123' } },
+        response
+      );
+
+      expect(response.status).toHaveBeenCalledWith(201);
+      expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
+        access_token: expect.any(String),
+        user: expect.objectContaining({
+          email: 'newuser@example.com',
+          is_verified: true,
+        }),
+      }));
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(query.mock.calls[1][0]).toContain('TRUE');
+      expect(sendEmail).not.toHaveBeenCalled();
+    });
+
     it('should normalize email to lowercase', () => {
       const email = 'Test@Example.COM';
       const normalized = email.trim().toLowerCase();

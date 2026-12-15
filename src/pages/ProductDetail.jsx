@@ -200,17 +200,18 @@ export default function ProductDetail() {
             </h1>
           </div>
 
-          {/* Rating */}
-          <div className="flex items-center gap-3">
-            <div className="flex gap-1 text-accent">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className={`w-4 h-4 ${i < Math.round(product.rating || 4.8) ? 'fill-accent text-accent' : 'text-muted-foreground/30'}`} />
-              ))}
+          {Number(product.rating) > 0 && (
+            <div className="flex items-center gap-3" aria-label={`Rated ${Number(product.rating).toFixed(1)} out of 5`}>
+              <div className="flex gap-1 text-accent" aria-hidden="true">
+                {[...Array(5)].map((_, i) => (
+                  <Star key={i} className={`w-4 h-4 ${i < Math.round(Number(product.rating)) ? 'fill-accent text-accent' : 'text-muted-foreground/30'}`} />
+                ))}
+              </div>
+              <span className="text-xs font-semibold text-muted-foreground">
+                {Number(product.rating).toFixed(1)} customer rating
+              </span>
             </div>
-            <span className="text-xs font-semibold text-muted-foreground">
-              {(product.rating || 4.8).toFixed(1)} Rating · Archival Grade
-            </span>
-          </div>
+          )}
 
           {/* Pricing */}
           <div className="flex items-baseline gap-3 pt-2">

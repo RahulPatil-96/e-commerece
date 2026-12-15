@@ -157,31 +157,17 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'Email already registered' });
     }
 
-    // Create user with is_verified = FALSE (must verify via OTP)
+    // New accounts are active immediately; existing unverified accounts can still use OTP verification.
     const userResult = await query(
-      'INSERT INTO users (email, password_hash, role, is_verified) VALUES ($1, $2, $3, FALSE) RETURNING id, email, role',
+      'INSERT INTO users (email, password_hash, role, is_verified) VALUES ($1, $2, $3, TRUE) RETURNING id, email, role, is_verified',
       [normalizedEmail, passwordHash, 'user']
     );
     const newUser = userResult.rows[0];
 
-// Create and send verification OTP
-    const code = createVerificationCode();
-    await query(
-      `INSERT INTO email_verifications (user_id, email, code, expires_at, used)
-       VALUES ($1, $2, $3, CURRENT_TIMESTAMP + INTERVAL '${OTP_EXPIRY_MINUTES} minutes', false)`,
-      [newUser.id, normalizedEmail, code]
-    );
-
-    // Email sending must not fail the registration if SMTP is down.
-    try {
-      await sendVerificationEmail(normalizedEmail, code);
-    } catch (emailError) {
-      logger.warn('Verification email not sent during registration:', { error: emailError.message });
-    }
-
     return res.status(201).json({
-      message: 'Registration successful. Please verify your email with the OTP sent to your inbox.',
-      user: { id: newUser.id, email: newUser.email, role: newUser.role, is_verified: false }
+      message: 'Registration successful.',
+      access_token: signToken(newUser),
+      user: { id: newUser.id, email: newUser.email, role: newUser.role, is_verified: true }
     });
   } catch (error) {
     logger.error('Register error:', { error: error.message, stack: error.stack });

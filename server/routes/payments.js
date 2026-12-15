@@ -1,10 +1,12 @@
 import express from 'express';
-import Razorpay from 'razorpay';
-import logger from '../utils/logger.js';
-import { authenticateToken, requireAuth } from '../middleware/auth.js';
+// Razorpay integration commented out — only Cash on Delivery is active
+// import Razorpay from 'razorpay';
+// import logger from '../utils/logger.js';
+// import { authenticateToken, requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
+/* Razorpay client initialization commented out
 const razorpayKeyId = process.env.RAZORPAY_KEY_ID;
 const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET;
 let razorpayClient = null;
@@ -15,6 +17,7 @@ if (razorpayKeyId && razorpayKeySecret) {
     key_secret: razorpayKeySecret,
   });
 }
+*/
 
 export function buildRazorpayOrderPayload({ amount, currency = 'inr', order_id, metadata = {} }) {
   return {
@@ -28,6 +31,7 @@ export function buildRazorpayOrderPayload({ amount, currency = 'inr', order_id, 
   };
 }
 
+/* Razorpay routes commented out — only Cash on Delivery is active
 // POST /api/payments/create-payment-intent
 router.post('/create-payment-intent', authenticateToken, requireAuth, async (req, res) => {
   try {
@@ -107,12 +111,13 @@ router.post('/webhook', async (req, res) => {
     res.status(500).json({ message: 'Webhook handler error' });
   }
 });
+*/
 
 // GET /api/payments/config
 router.get('/config', (req, res) => {
   res.json({
-    publishableKey: razorpayKeyId || '',
-    isConfigured: !!razorpayClient,
+    publishableKey: '',
+    isConfigured: false,
   });
 });
 

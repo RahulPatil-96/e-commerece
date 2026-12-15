@@ -265,6 +265,12 @@ export const apiClient = {
     },
   },
 
+  reports: {
+    overview: async () => {
+      return request('/reports/overview');
+    },
+  },
+
   entities: {
     Category: {
       list: async () => {

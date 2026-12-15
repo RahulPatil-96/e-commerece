@@ -1,5 +1,5 @@
 import express from 'express';
-import crypto from 'crypto';
+// import crypto from 'crypto';
 import { query } from '../db.js';
 import { pool } from '../db.js';
 import { authenticateToken, requireAuth, requireAdmin } from '../middleware/auth.js';
@@ -9,7 +9,9 @@ import logger from '../utils/logger.js';
 const router = express.Router();
 router.use(authenticateToken);
 
-const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+// Razorpay integration commented out — only Cash on Delivery is active
+// const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded'];
 
 // Free shipping threshold (must match the frontend Cart logic).
 const FREE_SHIPPING_THRESHOLD = 999;
@@ -38,18 +40,18 @@ function formatOrder(row) {
 }
 
 /**
- * Verify a Razorpay payment signature.
+ * Verify a Razorpay payment signature. (Commented out while Razorpay is disabled)
  * expected = HMAC_SHA256(order_id + "|" + payment_id, key_secret)
  */
-export function verifyRazorpaySignature({ order_id, payment_id, signature }) {
-  if (!RAZORPAY_KEY_SECRET) return false;
-  if (!order_id || !payment_id || !signature) return false;
-  const expected = crypto
-    .createHmac('sha256', RAZORPAY_KEY_SECRET)
-    .update(`${order_id}|${payment_id}`)
-    .digest('hex');
-  return expected === signature;
-}
+// export function verifyRazorpaySignature({ order_id, payment_id, signature }) {
+//   if (!RAZORPAY_KEY_SECRET) return false;
+//   if (!order_id || !payment_id || !signature) return false;
+//   const expected = crypto
+//     .createHmac('sha256', RAZORPAY_KEY_SECRET)
+//     .update(`${order_id}|${payment_id}`)
+//     .digest('hex');
+//   return expected === signature;
+// }
 
 async function sendOrderConfirmationEmail(order) {
   const itemsHtml = order.items
@@ -144,13 +146,19 @@ router.post('/', requireAuth, async (req, res) => {
 
     const isWholesale = String(order_type || 'retail').toLowerCase() === 'wholesale';
 
-    // Reject forged "paid" online orders unless the Razorpay signature verifies.
+    // Razorpay verification commented out — only Cash on Delivery is accepted at checkout.
+    // Admins can mark payment as accepted ('paid') later via PUT /api/orders/:id (e.g. WhatsApp payment).
+    if (payment_status === 'paid') {
+      return res.status(400).json({ message: 'Online payments are currently disabled. Only Cash on Delivery is accepted.' });
+    }
+    /*
     if (payment_status === 'paid') {
       const verified = verifyRazorpaySignature({ order_id, payment_id, signature: razorpay_signature });
       if (!verified) {
         return res.status(400).json({ message: 'Payment verification failed' });
       }
     }
+    */
 
     // Start transaction
     await client.query('BEGIN');
@@ -258,14 +266,14 @@ router.post('/', requireAuth, async (req, res) => {
           total,
           discount,
           order_type || 'retail',
-          payment_status === 'paid' ? 'processing' : 'pending',
+          'pending',
           req.user.id,
-          payment_method || 'cod',
-          payment_status || 'pending',
+          'cod',
+          'pending',
           coupon_code || null,
-          payment_id || null,
-          order_id || null,
-          razorpay_signature || null,
+          null,
+          null,
+          null,
         ]
       );
 
@@ -289,13 +297,18 @@ router.post('/', requireAuth, async (req, res) => {
   }
 });
 
-// PUT /api/orders/:id — Update order status (admin only) or allow user to cancel.
+// PUT /api/orders/:id — Update order status / payment_status (admin only) or allow user to cancel.
 // When an order transitions to 'cancelled', the deducted stock is restored.
 router.put('/:id', requireAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     const { id } = req.params;
-    const { status, tracking_number } = req.body;
+    const { status, tracking_number, payment_status } = req.body;
+
+    if (payment_status !== undefined && !ALLOWED_PAYMENT_STATUSES.includes(payment_status)) {
+      client.release();
+      return res.status(400).json({ message: 'Invalid payment status' });
+    }
 
     // Fetch the order
     const orderResult = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [id]);
@@ -307,12 +320,17 @@ router.put('/:id', requireAuth, async (req, res) => {
     const order = orderResult.rows[0];
 
     // Authorization check:
-    // - Only admins can update any order
+    // - Only admins can update any order (including payment_status and tracking_number)
     // - Regular users can only cancel their own orders
     if (req.user.role !== 'admin') {
       if (order.user_id !== req.user.id) {
         client.release();
         return res.status(403).json({ message: 'You can only update your own orders' });
+      }
+
+      if (payment_status !== undefined || tracking_number !== undefined) {
+        client.release();
+        return res.status(403).json({ message: 'Only admins can update payment status or tracking' });
       }
 
       // Users can only cancel pending orders
@@ -361,6 +379,10 @@ router.put('/:id', requireAuth, async (req, res) => {
       if (req.user.role === 'admin' && tracking_number !== undefined) {
         params.push(tracking_number);
         sql += `, tracking_number = $${params.length}`;
+      }
+      if (req.user.role === 'admin' && payment_status !== undefined) {
+        params.push(payment_status);
+        sql += `, payment_status = $${params.length}`;
       }
 
       params.push(id);

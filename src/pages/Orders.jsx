@@ -23,6 +23,7 @@ import Reveal from '@/components/Reveal';
  *   order_type?: string,
  *   status: string,
  *   payment_method?: string,
+ *   payment_status?: string,
  *   tracking_number?: string,
  *   created_date?: string,
  *   created_at?: string
@@ -163,9 +164,18 @@ export default function Orders() {
               {/* Order Top Bar */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="font-serif-display text-xl font-bold text-foreground">Order #{order.id}</span>
                     {getStatusBadge(order.status)}
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                        order.payment_status === 'paid'
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : 'bg-secondary text-muted-foreground border-border/60'
+                      }`}
+                    >
+                      {order.payment_status === 'paid' ? 'Payment Accepted' : 'Cash on Delivery'}
+                    </span>
                   </div>
                   <p className="text-xs text-muted-foreground flex items-center gap-2">
                     <Calendar className="w-3.5 h-3.5 text-accent" /> {formatDate(order.created_date || order.created_at)}

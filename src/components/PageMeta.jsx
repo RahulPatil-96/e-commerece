@@ -9,7 +9,7 @@ export default function PageMeta(/** @type {PageMetaProps} */ { title, descripti
   return (
     <Helmet>
       <title>{fullTitle}</title>
-      <meta name="description" content={description || 'Swipe Stationery — premium stationery and thoughtful gifting.'} />
+      <meta name="description" content={description || 'Swipe 4 Gift — premium stationery and thoughtful gifting.'} />
       {image ? <meta property="og:image" content={image} /> : null}
       {canonical ? <link rel="canonical" href={canonical} /> : null}
     </Helmet>

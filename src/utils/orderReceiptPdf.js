@@ -116,6 +116,7 @@ function buildReceiptHtml(order, qrDataUrl, placed) {
       .filter(Boolean)
       .join(', ') || '—';
   const payMethod = String(order.payment_method || 'cod').toUpperCase();
+  const payStatus = order.payment_status === 'paid' ? 'ACCEPTED' : String(order.payment_status || 'pending').toUpperCase();
 
   const itemsRowsHtml = items
     .map((item, index) => {
@@ -287,7 +288,7 @@ let custom = '';
     <!-- Payment -->
     <div style="font-size:9px; font-weight:bold; letter-spacing:1.5px; color:${FOREST}; text-transform:uppercase; border-bottom:1px solid ${LIGHT_LINE}; padding-bottom:4px; margin-top:16px; margin-bottom:10px; line-height:1.4;">Payment Status</div>
     <div style="font-size:11px; color:${DARK}; padding:2px 0; line-height:1.4;">
-      <strong>Payment Method:</strong> ${payMethod}
+      <strong>Payment Method:</strong> ${payMethod} &nbsp;·&nbsp; <strong>Status:</strong> ${esc(payStatus)}
     </div>
     ${trackingHtml}
   </div>

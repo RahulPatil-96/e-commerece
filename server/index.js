@@ -14,7 +14,8 @@ import productsRouter from './routes/products.js';
 import ordersRouter from './routes/orders.js';
 import inquiriesRouter from './routes/inquiries.js';
 import newsletterRouter from './routes/newsletter.js';
-import paymentsRouter from './routes/payments.js';
+// Razorpay payments router commented out — only Cash on Delivery is active
+// import paymentsRouter from './routes/payments.js';
 import usersRouter from './routes/users.js';
 import customizationRulesRouter from './routes/customization-rules.js';
 import categoriesRouter from './routes/categories.js';
@@ -109,16 +110,15 @@ app.use((req, res, next) => {
   if (process.env.NODE_ENV === 'production') {
     res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
-  // Basic CSP — tighten per your CDN/ImageKit/Razorpay domains before launch
+  // Basic CSP — allow self, ImageKit, Unsplash product imagery, and Leaflet map tiles
   res.set(
     'Content-Security-Policy',
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; " +
-    "style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data: https://ik.imagekit.io blob:; " +
-    "connect-src 'self' https://api.razorpay.com; " +
-    "frame-src https://api.razorpay.com; " +
-    "font-src 'self' data:;"
+    "script-src 'self' 'unsafe-inline'; " +
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+    "img-src 'self' data: blob: https://ik.imagekit.io https://images.unsplash.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://*.tile.openstreetmap.fr; " +
+    "connect-src 'self' https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://*.tile.openstreetmap.fr; " +
+    "font-src 'self' data: https://fonts.gstatic.com;"
   );
   next();
 });
@@ -198,7 +198,7 @@ const generalLimiter = rateLimit({
 app.use('/api/auth', authLimiter);
 app.use('/api/inquiries', generalLimiter);
 app.use('/api/newsletter', generalLimiter);
-app.use('/api/payments', generalLimiter);
+// app.use('/api/payments', generalLimiter);
 app.use('/api/products', generalLimiter);
 app.use('/api/categories', generalLimiter);
 app.use('/api/customization-rules', generalLimiter);
@@ -214,7 +214,8 @@ app.use('/api/products', productsRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/inquiries', inquiriesRouter);
 app.use('/api/newsletter', newsletterRouter);
-app.use('/api/payments', paymentsRouter);
+// Razorpay payments route commented out — only Cash on Delivery is active
+// app.use('/api/payments', paymentsRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/customization-rules', customizationRulesRouter);
 app.use('/api/categories', categoriesRouter);
@@ -291,7 +292,7 @@ async function startServer() {
     }
 
     // Warn if optional but recommended env vars are missing
-    const recommendedVars = ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'SMTP_HOST', 'SMTP_USER', 'IMAGEKIT_PUBLIC_KEY', 'IMAGEKIT_PRIVATE_KEY', 'IMAGEKIT_URL_ENDPOINT'];
+    const recommendedVars = [/* 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', */ 'SMTP_HOST', 'SMTP_USER', 'IMAGEKIT_PUBLIC_KEY', 'IMAGEKIT_PRIVATE_KEY', 'IMAGEKIT_URL_ENDPOINT'];
     const missingRecommended = recommendedVars.filter(varName => !process.env[varName]);
     if (missingRecommended.length > 0) {
       logger.warn(`Missing optional environment variables: ${missingRecommended.join(', ')}. Some features may not work.`);

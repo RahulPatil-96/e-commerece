@@ -12,27 +12,27 @@ export default function EnterpriseTrust() {
   ];
 
   return (
-    <section className="py-20 md:py-28 bg-card border-y border-border/80">
+    <section className="py-20 md:py-24 bg-secondary/40 border-y border-border">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Reveal className="text-center max-w-2xl mx-auto mb-16 space-y-3">
-          <span className="text-xs font-semibold uppercase tracking-[0.25em] text-accent bg-accent-soft px-4 py-1.5 rounded-full inline-block border border-accent/20">
-            Enterprise Grade Trust
-          </span>
-          <h2 className="font-serif-display text-4xl sm:text-5xl font-bold tracking-tight">Built for Corporate Procurement</h2>
-          <p className="text-muted-foreground font-light text-sm sm:text-base">
-            Trusted by top tech unicorns, banking institutions, and global enterprises across India.
+        <Reveal className="text-center max-w-2xl mx-auto mb-12 space-y-2.5">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">
+            Enterprise Standards
+          </p>
+          <h2 className="font-serif-display text-3xl sm:text-4xl font-bold tracking-tight">Built for Corporate Procurement</h2>
+          <p className="text-muted-foreground text-sm sm:text-base">
+            Trusted by procurement teams, startups, and enterprises across India.
           </p>
         </Reveal>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {trustFeatures.map((feat, idx) => (
-            <Reveal key={idx} delay={idx * 70}>
-              <div className="p-7 rounded-3xl bg-secondary/40 border border-border/70 hover:border-accent/60 transition-all duration-300 space-y-3 shadow-soft hover:shadow-card hover:-translate-y-1">
-                <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/20 flex items-center justify-center text-accent">
-                  <feat.icon className="w-6 h-6" />
+            <Reveal key={idx} delay={idx * 50}>
+              <div className="p-6 rounded-xl bg-card border border-border hover:border-accent/60 transition-colors space-y-3 h-full">
+                <div className="w-10 h-10 rounded-lg bg-accent-soft border border-accent/20 flex items-center justify-center text-accent">
+                  <feat.icon className="w-5 h-5" />
                 </div>
-                <h3 className="font-serif-display text-lg font-bold text-foreground">{feat.title}</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed font-light">{feat.desc}</p>
+                <h3 className="font-serif-display text-base font-bold text-foreground">{feat.title}</h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">{feat.desc}</p>
               </div>
             </Reveal>
           ))}

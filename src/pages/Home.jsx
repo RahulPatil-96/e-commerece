@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Sparkles, Wand2, Truck, ShieldCheck, Recycle, Pen, Cpu, Star } from 'lucide-react';
+import { ArrowRight, Sparkles, Wand2, Truck, ShieldCheck, Recycle, Pen, Star } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import ProductCard from '@/components/ProductCard';
 import Reveal from '@/components/Reveal';
 import PageMeta from '@/components/PageMeta';
 import { Image } from '@/components/ui/image';
-import AnimatedCount from '@/components/AnimatedCount';
 import EnterpriseTrust from '@/components/EnterpriseTrust';
 import {
   Accordion,
@@ -67,12 +66,46 @@ export default function Home() {
   }, []);
 
   const workflowSteps = [
-    { title: 'Upload Logo', desc: 'Vector SVG or high-res PNG for precision laser etching or blind foil embossing.' },
-    { title: 'AI Preview', desc: 'Instant 3D digital mockup rendering textures, metallic foils, and edge gilding.' },
-    { title: 'Customize', desc: 'Select paper weight (120gsm - 160gsm), leather finishes, ribbon colors, and custom inserts.' },
-    { title: 'Approve', desc: 'Review high-fidelity digital proof or request a physical sample box.' },
-    { title: 'Bulk Order', desc: 'Automated volume discounts, custom GST invoices, and split-location delivery.' },
-    { title: 'Production & Delivery', desc: 'Precision hand binding, white-glove quality control, and express fulfillment.' }
+    {
+      title: 'Upload Brand Mark',
+      desc: 'Provide vector SVG or high-resolution PNG artwork for blind debossing or metallic foil stamping.',
+      specLabel: 'Artwork Input',
+      specValue: 'SVG / PDF / 300 DPI PNG',
+      swatch: '#1a1612',
+      finish: 'Matte Black Blind Deboss',
+    },
+    {
+      title: 'Select Paper & Binding',
+      desc: 'Choose 120–160 GSM fountain-pen friendly Swedish paper with lay-flat Smyth-sewn binding.',
+      specLabel: 'Paper Stock',
+      specValue: '120 GSM Archival Ivory',
+      swatch: '#284B3D',
+      finish: 'Forest Linen Hardcover',
+    },
+    {
+      title: 'Foil & Edge Finishing',
+      desc: 'Pair gold, silver, or tone-on-tone foil embossing with custom ribbon markers and belly bands.',
+      specLabel: 'Foil & Trim',
+      specValue: '24K Gold Leaf Foil · Dual Ribbon',
+      swatch: '#C7A451',
+      finish: 'Archival Gold Foil Stamp',
+    },
+    {
+      title: 'Physical Sample Proof',
+      desc: 'Approve your pre-production sample kit before full batch manufacturing begins.',
+      specLabel: 'Turnaround',
+      specValue: '48h Dispatch · Sample Included',
+      swatch: '#1e3a5f',
+      finish: 'Navy Executive Leatherette',
+    },
+    {
+      title: 'Batch Production & Delivery',
+      desc: 'Hand-finished in our Bengaluru studio with GST invoicing and pan-India multi-address dispatch.',
+      specLabel: 'Fulfillment',
+      specValue: 'Pan-India & Multi-Desk Roster',
+      swatch: '#7a2e3a',
+      finish: 'Burgundy Collector Edition',
+    },
   ];
 
   const faqItems = [
@@ -94,12 +127,21 @@ export default function Home() {
     }
   ];
 
+  const heroMetrics = stats.length >= 4
+    ? stats.slice(0, 4)
+    : [
+        { num: 'Custom branding', label: 'For teams and events' },
+        { num: 'Bengaluru studio', label: 'Designed and finished locally' },
+        { num: 'Retail + B2B', label: 'Flexible order sizes' },
+        { num: 'Pan-India', label: 'Delivery available' },
+      ];
+
   return (
     <div className="overflow-hidden bg-background text-foreground">
-      <PageMeta title="Swipe Luxury Stationery & AI Corporate Gifting" description="World-class AI-powered corporate gifting, executive notebooks, and custom stationery for modern enterprises." />
+      <PageMeta title="Swipe Stationery · Archival Notebooks & Corporate Gifting" description="Archival notebooks, fine writing instruments, and bespoke corporate gifting crafted for modern teams." />
 
-      {/* 1. ULTRA HERO SECTION */}
-      <section className="relative min-h-[90vh] flex flex-col items-center justify-center pt-8 pb-16 px-4 overflow-hidden">
+      {/* 1. EDITORIAL HERO SECTION */}
+      <section className="relative border-b border-border py-16 md:py-24 px-4 overflow-hidden bg-background">
         {homeBanner?.url && (
           <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
             {homeBanner.type === 'video' ? (
@@ -109,134 +151,117 @@ export default function Home() {
                 muted
                 loop
                 playsInline
-                className="w-full h-full object-cover opacity-35"
+                className="w-full h-full object-cover opacity-20"
               />
             ) : (
-              <img src={homeBanner.url} alt="" className="w-full h-full object-cover opacity-35" />
+              <img src={homeBanner.url} alt="" className="w-full h-full object-cover opacity-20" />
             )}
-            <div className="absolute inset-0 bg-background/35" />
+            <div className="absolute inset-0 bg-background/60" />
           </div>
         )}
-        {/* Ambient Glow & Grid Backdrop */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-accent/15 rounded-full blur-[140px] pointer-events-none" />
-        <div className="absolute inset-0 bg-grid-pattern opacity-60 pointer-events-none" />
 
-        <div className="relative z-10 max-w-5xl mx-auto text-center space-y-7">
-          {/* Overline pill */}
+        <div className="relative z-10 max-w-5xl mx-auto text-center space-y-6">
           <Reveal>
-            <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.25em] font-semibold text-accent bg-accent-soft border border-accent/20 px-5 py-2 rounded-full shadow-soft backdrop-blur-md">
-              <Sparkles className="w-3.5 h-3.5" /> Premium Stationery · Designed For Brands
-            </div>
-          </Reveal>
-
-          {/* Headline */}
-          <Reveal delay={100}>
-            <h1 className="font-serif-display text-5xl sm:text-7xl md:text-8xl lg:text-9xl font-bold tracking-tight text-foreground leading-[0.95] text-balance">
-              Stationery.<br />
-              <span className="text-gradient-gold italic">Elevated </span> for Brands.
-            </h1>
-          </Reveal>
-
-          {/* Subheading */}
-          <Reveal delay={200}>
-            <p className="text-lg md:text-2xl text-muted-foreground font-light max-w-2xl mx-auto leading-relaxed text-balance">
-              Corporate gifting. Employee welcome kits. AI-powered custom stationery crafted with archival precision.
+            <p className="text-xs uppercase tracking-[0.22em] font-semibold text-accent">
+              Bengaluru Studio · Retail & Corporate Gifting
             </p>
           </Reveal>
 
-          {/* Action Buttons */}
-          <Reveal delay={300}>
-            <div className="flex flex-wrap gap-4 justify-center items-center pt-2">
+          <Reveal delay={80}>
+            <h1 className="font-serif-display text-4xl sm:text-6xl lg:text-7xl font-bold tracking-tight text-foreground leading-[1.05] text-balance">
+              Stationery built for daily work and lasting teams.
+            </h1>
+          </Reveal>
+
+          <Reveal delay={160}>
+            <p className="text-base md:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed text-balance">
+              Lay-flat 120 GSM notebooks, brass writing instruments, and custom-debossed onboarding kits delivered across India.
+            </p>
+          </Reveal>
+
+          <Reveal delay={220}>
+            <div className="flex flex-wrap gap-3 justify-center items-center pt-2">
               <Link
                 to="/shop"
-                className="inline-flex items-center gap-3 bg-primary text-primary-foreground px-9 py-4 rounded-full text-sm font-semibold hover:bg-accent hover:text-accent-foreground transition-all duration-500 shadow-lift hover:scale-105 active:scale-95 group"
-                data-cursor-text="Explore"
+                className="inline-flex items-center gap-2.5 bg-primary text-primary-foreground px-7 py-3.5 rounded-lg text-xs font-semibold uppercase tracking-wider hover:bg-accent hover:text-accent-foreground transition-colors"
               >
-                Explore Collection <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                Explore Collection <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 to="/gift-builder"
-                className="inline-flex items-center gap-3 border border-border/80 bg-card/80 backdrop-blur-md text-foreground px-9 py-4 rounded-full text-sm font-semibold hover:bg-secondary hover:border-accent transition-all duration-300 shadow-soft"
-                data-cursor-text="Build"
+                className="inline-flex items-center gap-2.5 border border-border bg-card text-foreground px-7 py-3.5 rounded-lg text-xs font-semibold uppercase tracking-wider hover:bg-secondary transition-colors"
               >
-                <Wand2 className="w-4 h-4 text-accent" /> Build Your Kit
+                <Wand2 className="w-4 h-4 text-accent" /> Build Corporate Kit
               </Link>
             </div>
           </Reveal>
         </div>
 
-        {/* Floating Metrics Bar */}
-        <Reveal delay={400} className="w-full max-w-5xl mx-auto mt-16 px-4">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-3xl glass border border-border/70 shadow-lift">
-            {[
-              { value: '10,000+', label: 'Global Brands' },
-              { value: '500+', label: 'Artisanal Products' },
-              { value: '48hr', label: 'Express Dispatch' },
-              { value: '4.9★', label: 'Client Satisfaction' },
-            ].map((metric, i) => (
-              <div key={i} className="text-center p-4 rounded-2xl bg-background/60 border border-border/40">
-                <p className="font-serif-display text-2xl sm:text-3xl font-bold text-accent">
-                  <AnimatedCount value={metric.value} />
+        {/* Studio Metrics Strip */}
+        <Reveal delay={280} className="relative z-10 w-full max-w-5xl mx-auto mt-14">
+          <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-border rounded-xl bg-card border border-border">
+            {heroMetrics.map((metric, i) => (
+              <div key={i} className="text-center px-4 py-5">
+                <p className="font-serif-display text-lg sm:text-xl font-semibold text-foreground">
+                  {metric.num || metric.value}
                 </p>
-                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mt-1">{metric.label}</p>
+                <p className="text-[11px] text-muted-foreground uppercase tracking-wider font-medium mt-1">
+                  {metric.label}
+                </p>
               </div>
             ))}
           </div>
         </Reveal>
+      </section>
 
-        {/* Scroll Indicator */}
-        <div className="mt-12 flex flex-col items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">Scroll to explore</span>
-          <div className="w-5 h-9 rounded-full border-2 border-border/80 flex items-start justify-center p-1">
-            <div className="w-1.5 h-2.5 bg-accent rounded-full animate-scroll-dot" />
+      {/* 2. CAPABILITIES STRIP */}
+      {marqueeItems.length > 0 && (
+        <section className="bg-[#161616] text-white py-4 overflow-hidden border-b border-white/10">
+          <div className="flex animate-marquee gap-12 whitespace-nowrap items-center">
+            {[...marqueeItems, ...marqueeItems, ...marqueeItems].map((item, i) => (
+              <div key={i} className="flex items-center gap-2.5 shrink-0 opacity-85">
+                <item.icon className="w-3.5 h-3.5 text-accent" />
+                <span className="text-xs font-medium uppercase tracking-widest">{item.text}</span>
+              </div>
+            ))}
           </div>
-        </div>
-      </section>
-
-      {/* 2. INFINITE LOGO MARQUEE */}
-      <section className="bg-primary text-primary-foreground py-6 overflow-hidden border-y border-white/10">
-        <div className="flex animate-marquee gap-14 whitespace-nowrap items-center">
-          {[...marqueeItems, ...marqueeItems, ...marqueeItems].map((item, i) => (
-            <div key={i} className="flex items-center gap-3 shrink-0 opacity-85 hover:opacity-100 transition-opacity">
-              <item.icon className="w-4 h-4 text-accent" />
-              <span className="text-xs sm:text-sm font-semibold uppercase tracking-widest">{item.text}</span>
-              <span className="text-accent/50 ml-6">✦</span>
-            </div>
-          ))}
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* 3. FEATURED COLLECTIONS (Bento Grid) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 md:py-32">
-        <Reveal className="text-center max-w-2xl mx-auto mb-16 space-y-3">
-          <span className="text-xs font-semibold uppercase tracking-[0.25em] text-accent bg-accent-soft px-4 py-1.5 rounded-full inline-block">
-            Curated Catalog
-          </span>
-          <h2 className="font-serif-display text-4xl sm:text-6xl font-bold tracking-tight">Shop by Collection</h2>
-          <p className="text-muted-foreground font-light text-base sm:text-lg">Designed for executive desks, enterprise onboarding, and high-impact gifting.</p>
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 md:py-24">
+        <Reveal className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-4">
+          <div className="space-y-2 max-w-xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">
+              Curated Catalog
+            </p>
+            <h2 className="font-serif-display text-3xl sm:text-4xl font-bold tracking-tight">Shop by Collection</h2>
+          </div>
+          <p className="text-muted-foreground text-sm max-w-md">
+            Designed for executive desks, enterprise onboarding, and personal creative rituals.
+          </p>
         </Reveal>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 auto-rows-[240px] md:auto-rows-[280px] gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 auto-rows-[230px] md:auto-rows-[260px] gap-5">
           {collections.map((c, i) => (
-            <Reveal key={i} delay={i * 80} className={c.span || ''}>
+            <Reveal key={i} delay={i * 60} className={c.span || ''}>
               <Link
                 to={c.path}
-                className="group relative h-full block rounded-3xl overflow-hidden bg-secondary border border-border/60 shadow-soft hover:shadow-lift transition-all duration-700"
-                data-cursor-text="Explore"
+                className="group relative h-full block rounded-2xl overflow-hidden bg-secondary border border-border hover:border-accent/60 transition-colors"
               >
                 <Image
                   src={c.img}
                   alt={c.name}
-                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   fittingType="fill"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-                <div className="absolute bottom-0 left-0 right-0 p-6 text-white space-y-1.5">
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+                <div className="absolute bottom-0 left-0 right-0 p-6 text-white space-y-1">
                   <span className="text-[10px] font-semibold uppercase tracking-widest text-accent">Collection</span>
-                  <h3 className="font-serif-display text-2xl font-bold tracking-tight group-hover:text-accent transition-colors">{c.name}</h3>
-                  <p className="text-xs text-white/70 line-clamp-2 font-light">{c.desc}</p>
-                  <div className="pt-2 flex items-center gap-1 text-xs font-semibold text-accent group-hover:underline">
-                    Explore Now <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                  <h3 className="font-serif-display text-xl font-bold tracking-tight group-hover:text-accent transition-colors">{c.name}</h3>
+                  <p className="text-xs text-white/75 line-clamp-2">{c.desc}</p>
+                  <div className="pt-1.5 flex items-center gap-1 text-xs font-medium text-accent">
+                    Explore <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </div>
               </Link>
@@ -245,94 +270,114 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 4. INTERACTIVE AI CUSTOMIZATION & WORKFLOW */}
-      <section className="bg-secondary/60 py-24 md:py-32 border-y border-border/60">
+      {/* 4. BESPOKE BRANDING & MATERIAL SPEC STUDIO */}
+      <section className="bg-secondary/50 py-20 md:py-24 border-y border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid lg:grid-cols-12 gap-12 items-center">
-            
-            {/* Left Description */}
-            <div className="lg:col-span-5 space-y-6">
-              <Reveal>
-                <span className="text-xs font-semibold uppercase tracking-[0.25em] text-accent bg-accent-soft px-4 py-1.5 rounded-full inline-block">
-                  AI-Powered Workflow
-                </span>
-              </Reveal>
-              <Reveal delay={100}>
-                <h2 className="font-serif-display text-4xl sm:text-5xl font-bold tracking-tight text-foreground">
-                  Real-time AI Customization Engine
-                </h2>
-              </Reveal>
-              <Reveal delay={200}>
-                <p className="text-muted-foreground font-light text-base leading-relaxed">
-                  Transform your brand collateral in seconds. Upload your vector logo and watch our 3D engine render foil debossing, edge painting, and leather textures in real-time.
-                </p>
-              </Reveal>
+          <div className="grid lg:grid-cols-12 gap-10 items-center">
 
-              {/* Interactive Steps List */}
-              <div className="space-y-3 pt-2">
+            {/* Left Interactive Step List */}
+            <div className="lg:col-span-6 space-y-6">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">
+                  Custom Branding Studio
+                </p>
+                <h2 className="font-serif-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
+                  From Vector Mark to Hand-Bound Kit
+                </h2>
+                <p className="text-muted-foreground text-sm leading-relaxed">
+                  Every corporate order goes through material specification, foil stamping calibration, and sample approval before batch production.
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
                 {workflowSteps.map((step, idx) => (
                   <button
                     key={idx}
+                    type="button"
                     onClick={() => setActiveStep(idx)}
-                    className={`w-full text-left p-4 rounded-2xl border transition-all duration-300 flex items-start gap-4 ${
+                    className={`w-full text-left p-4 rounded-xl border transition-colors flex items-start gap-3.5 ${
                       activeStep === idx
-                        ? 'bg-card border-accent shadow-soft'
-                        : 'bg-background/50 border-border/60 hover:bg-card'
+                        ? 'bg-card border-accent'
+                        : 'bg-background/70 border-border hover:bg-card'
                     }`}
                   >
-                    <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                      activeStep === idx ? 'bg-accent text-white' : 'bg-secondary text-muted-foreground'
+                    <span className={`w-6 h-6 rounded-md flex items-center justify-center text-xs font-semibold tabular-nums shrink-0 ${
+                      activeStep === idx ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
                     }`}>
                       {idx + 1}
                     </span>
                     <div>
-                      <p className="font-serif-display text-base font-bold text-foreground">{step.title}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5 font-light">{step.desc}</p>
+                      <p className="text-sm font-semibold text-foreground">{step.title}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{step.desc}</p>
                     </div>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Right Interactive Mockup Canvas */}
-            <div className="lg:col-span-7">
-              <Reveal delay={200}>
-                <div className="bg-card border border-border/80 rounded-3xl p-8 shadow-lift relative overflow-hidden space-y-6">
-                  <div className="flex items-center justify-between border-b border-border/60 pb-4">
-                    <div className="flex items-center gap-2">
-                      <span className="w-3 h-3 rounded-full bg-red-400" />
-                      <span className="w-3 h-3 rounded-full bg-yellow-400" />
-                      <span className="w-3 h-3 rounded-full bg-green-400" />
-                    </div>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live AI Preview Studio</span>
+            {/* Right Tactile Spec & Sample Preview */}
+            <div className="lg:col-span-6">
+              <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 space-y-6">
+                <div className="flex items-center justify-between border-b border-border pb-4">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">
+                      Production Specification
+                    </p>
+                    <p className="text-sm font-semibold text-foreground mt-0.5">
+                      Step {activeStep + 1} of {workflowSteps.length} · {workflowSteps[activeStep].title}
+                    </p>
                   </div>
+                  <span className="px-2.5 py-1 rounded-md bg-secondary border border-border text-[11px] font-medium text-foreground tabular-nums">
+                    MOQ 25+
+                  </span>
+                </div>
 
-                  {/* Dynamic Studio Display */}
-                  <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-gradient-to-br from-neutral-900 to-neutral-800 flex items-center justify-center p-8 text-center text-white">
-                    <Image
-                      src="https://images.unsplash.com/photo-1544816155-12df9643f363?w=800&q=80"
-                      alt="AI Customizer"
-                      className="absolute inset-0 w-full h-full object-cover opacity-40 mix-blend-overlay"
-                      fittingType="fill"
-                    />
-                    <div className="relative z-10 space-y-4 max-w-sm">
-                      <div className="w-16 h-16 rounded-2xl bg-accent/20 border border-accent/40 mx-auto flex items-center justify-center backdrop-blur-md shadow-glow">
-                        <Cpu className="w-8 h-8 text-accent animate-pulse" />
-                      </div>
-                      <h4 className="font-serif-display text-2xl font-bold">{workflowSteps[activeStep].title}</h4>
-                      <p className="text-xs text-white/80 font-light leading-relaxed">{workflowSteps[activeStep].desc}</p>
-                      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-xs font-semibold text-accent backdrop-blur-md">
-                        <Sparkles className="w-3.5 h-3.5" /> Rendering 4K Photorealistic Mockup
-                      </div>
+                {/* Physical Notebook Finish Preview */}
+                <div className="relative aspect-[16/10] rounded-xl overflow-hidden border border-border bg-[#161616] flex items-center justify-center p-6">
+                  <Image
+                    src="https://images.unsplash.com/photo-1544816155-12df9643f363?w=800&q=80"
+                    alt="Custom stationery finish"
+                    className="absolute inset-0 w-full h-full object-cover opacity-35"
+                    fittingType="fill"
+                  />
+                  <div className="relative z-10 w-full max-w-xs bg-black/65 backdrop-blur-md border border-white/15 rounded-xl p-5 text-white space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-widest text-white/65">Finish Preview</span>
+                      <span
+                        className="w-4 h-4 rounded-full border border-white/40"
+                        style={{ backgroundColor: workflowSteps[activeStep].swatch }}
+                      />
                     </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs text-muted-foreground pt-2">
-                    <span>Format: Vector SVG / AI / PNG</span>
-                    <span className="text-accent font-semibold">100% Vector Precision</span>
+                    <p className="font-serif-display text-lg font-bold tracking-tight">
+                      {workflowSteps[activeStep].finish}
+                    </p>
+                    <p className="text-xs text-white/75 leading-relaxed">
+                      {workflowSteps[activeStep].desc}
+                    </p>
                   </div>
                 </div>
-              </Reveal>
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div className="p-3.5 rounded-xl bg-secondary/60 border border-border">
+                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
+                      {workflowSteps[activeStep].specLabel}
+                    </p>
+                    <p className="text-xs font-semibold text-foreground mt-1">
+                      {workflowSteps[activeStep].specValue}
+                    </p>
+                  </div>
+                  <Link
+                    to="/gift-builder"
+                    className="p-3.5 rounded-xl bg-primary text-primary-foreground hover:bg-accent hover:text-accent-foreground transition-colors flex items-center justify-between"
+                  >
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider opacity-75">Configure</p>
+                      <p className="text-xs font-semibold mt-0.5">Open Gift Builder</p>
+                    </div>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              </div>
             </div>
 
           </div>
@@ -340,16 +385,16 @@ export default function Home() {
       </section>
 
       {/* 5. BESTSELLERS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 md:py-32">
-        <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between mb-16 gap-4">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 md:py-24">
+        <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between mb-12 gap-4">
           <div>
-            <span className="text-xs font-semibold uppercase tracking-[0.25em] text-accent bg-accent-soft px-4 py-1.5 rounded-full inline-block mb-3">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent mb-2">
               Most Requested
-            </span>
-            <h2 className="font-serif-display text-4xl sm:text-5xl font-bold tracking-tight">Enterprise Bestsellers</h2>
+            </p>
+            <h2 className="font-serif-display text-3xl sm:text-4xl font-bold tracking-tight">Enterprise Bestsellers</h2>
           </div>
-          <Link to="/shop" className="inline-flex items-center gap-2 text-sm font-semibold text-accent hover:underline group">
-            View Complete Catalog <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+          <Link to="/shop" className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-foreground hover:text-accent transition-colors">
+            View Complete Catalog <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </Reveal>
 
@@ -428,20 +473,20 @@ export default function Home() {
             <p className="text-primary-foreground/70 font-light text-base sm:text-lg">From initial brief to nationwide multi-desk delivery.</p>
           </Reveal>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {[
               { step: '01', title: 'Requirement Brief', desc: 'Share quantity, product preferences, branding guidelines, and budget parameters.' },
-              { step: '02', title: '3D AI Design Mockup', desc: 'Receive digital proofs with foil debossing and material texture renders within 4 hours.' },
+              { step: '02', title: 'Digital Artwork Proof', desc: 'Receive calibrated foil debossing and layout proofs within 4 business hours.' },
               { step: '03', title: 'Physical Prototype Box', desc: 'Review pre-production physical samples before greenlighting bulk manufacturing.' },
               { step: '04', title: 'Approval & Invoice', desc: 'Instant B2B GST tax invoices, credit terms approval, and schedule confirmation.' },
-              { step: '05', title: 'Precision Production', desc: 'Artisanal hand-binding, laser engraving, and white-glove quality assurance checks.' },
+              { step: '05', title: 'Precision Production', desc: 'Artisanal hand-binding, laser engraving, and multi-point quality assurance.' },
               { step: '06', title: 'Multi-Desk Fulfillment', desc: 'Direct shipping to office hubs or individual employee home addresses across India.' },
             ].map((p, idx) => (
-              <Reveal key={idx} delay={idx * 80}>
-                <div className="p-7 rounded-3xl bg-white/5 border border-white/10 hover:border-accent/60 transition-all duration-300 space-y-3 h-full">
-                  <span className="font-serif-display text-3xl font-bold text-accent">{p.step}</span>
-                  <h3 className="font-serif-display text-xl font-bold text-white">{p.title}</h3>
-                  <p className="text-xs text-primary-foreground/70 leading-relaxed font-light">{p.desc}</p>
+              <Reveal key={idx} delay={idx * 60}>
+                <div className="p-6 rounded-xl bg-white/5 border border-white/10 hover:border-accent/60 transition-colors space-y-2.5 h-full">
+                  <span className="font-serif-display text-2xl font-bold text-accent tabular-nums">{p.step}</span>
+                  <h3 className="font-serif-display text-lg font-bold text-white">{p.title}</h3>
+                  <p className="text-xs text-primary-foreground/70 leading-relaxed">{p.desc}</p>
                 </div>
               </Reveal>
             ))}
@@ -450,36 +495,32 @@ export default function Home() {
       </section>
 
       {/* 9. CUSTOMER STORIES (Editorial Review Cards) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 md:py-32">
-        <Reveal className="text-center max-w-2xl mx-auto mb-16 space-y-3">
-          <span className="text-xs font-semibold uppercase tracking-[0.25em] text-accent bg-accent-soft px-4 py-1.5 rounded-full inline-block">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 md:py-24">
+        <Reveal className="text-center max-w-2xl mx-auto mb-12 space-y-2.5">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">
             Client Feedback
-          </span>
-          <h2 className="font-serif-display text-4xl sm:text-5xl font-bold tracking-tight">Trusted by Industry Leaders</h2>
+          </p>
+          <h2 className="font-serif-display text-3xl sm:text-4xl font-bold tracking-tight">Trusted by Operations & Brand Teams</h2>
         </Reveal>
 
-        <div className="grid md:grid-cols-3 gap-8 items-stretch">
+        <div className="grid md:grid-cols-3 gap-6 items-stretch">
           {testimonials.map((t, idx) => (
-            <Reveal key={idx} delay={idx * 100} className={idx === 1 ? 'md:-translate-y-4' : ''}>
-              <div className={`p-8 rounded-3xl border transition-all duration-500 flex flex-col justify-between h-full space-y-6 ${
-                idx === 1
-                  ? 'bg-card border-accent shadow-lift ring-1 ring-accent/30'
-                  : 'bg-secondary/50 border-border/60 shadow-soft'
-              }`}>
-                <div className="space-y-4">
+            <Reveal key={idx} delay={idx * 70}>
+              <div className="p-7 rounded-xl border border-border bg-card flex flex-col justify-between h-full space-y-5">
+                <div className="space-y-3.5">
                   <div className="flex gap-1 text-accent">
-                    {[...Array(5)].map((_, j) => <Star key={j} className="w-4 h-4 fill-accent" />)}
+                    {[...Array(5)].map((_, j) => <Star key={j} className="w-3.5 h-3.5 fill-accent" />)}
                   </div>
-                  <p className="font-serif-display text-lg text-foreground leading-relaxed italic">"{t.text}"</p>
+                  <p className="font-serif-display text-base text-foreground leading-relaxed">"{t.text}"</p>
                 </div>
 
-                <div className="flex items-center gap-3 pt-4 border-t border-border/50">
-                  <div className="w-11 h-11 rounded-full bg-accent text-white flex items-center justify-center font-bold text-base shadow-soft">
+                <div className="flex items-center gap-3 pt-4 border-t border-border">
+                  <div className="w-9 h-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-semibold text-xs">
                     {(t.name || 'U').charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <p className="font-serif-display text-base font-bold text-foreground">{t.name}</p>
-                    <p className="text-xs text-muted-foreground font-light">{t.role}</p>
+                    <p className="text-sm font-semibold text-foreground">{t.name}</p>
+                    <p className="text-xs text-muted-foreground">{t.role}</p>
                   </div>
                 </div>
               </div>
@@ -492,23 +533,23 @@ export default function Home() {
       <EnterpriseTrust />
 
       {/* 10. FAQ ACCORDION */}
-      <section className="bg-secondary/40 py-24 border-t border-border/60">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <Reveal className="text-center max-w-xl mx-auto mb-14 space-y-3">
-            <span className="text-xs font-semibold uppercase tracking-[0.25em] text-accent bg-accent-soft px-4 py-1.5 rounded-full inline-block">
+      <section className="bg-background py-20 border-b border-border">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <Reveal className="text-center max-w-xl mx-auto mb-12 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">
               Frequently Asked
-            </span>
-            <h2 className="font-serif-display text-4xl sm:text-5xl font-bold tracking-tight">Questions & Answers</h2>
+            </p>
+            <h2 className="font-serif-display text-3xl sm:text-4xl font-bold tracking-tight">Questions & Answers</h2>
           </Reveal>
 
-          <Reveal delay={150}>
-            <Accordion type="single" collapsible className="space-y-4">
+          <Reveal delay={100}>
+            <Accordion type="single" collapsible className="space-y-3">
               {faqItems.map((item, idx) => (
-                <AccordionItem key={idx} value={`faq-${idx}`} className="bg-card border border-border/80 rounded-2xl px-6 py-2 shadow-soft">
-                  <AccordionTrigger className="font-serif-display text-lg font-bold text-foreground hover:text-accent transition-colors text-left">
+                <AccordionItem key={idx} value={`faq-${idx}`} className="bg-card border border-border rounded-xl px-5 py-1">
+                  <AccordionTrigger className="font-serif-display text-base font-semibold text-foreground hover:text-accent transition-colors text-left">
                     {item.q}
                   </AccordionTrigger>
-                  <AccordionContent className="text-sm text-muted-foreground leading-relaxed font-light pt-2 pb-4">
+                  <AccordionContent className="text-sm text-muted-foreground leading-relaxed pt-1 pb-4">
                     {item.a}
                   </AccordionContent>
                 </AccordionItem>
@@ -518,35 +559,30 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 11. CINEMATIC ENDING SECTION */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 md:py-32">
+      {/* 11. ENDING CTA */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
         <Reveal>
-          <div className="relative rounded-3xl bg-[#161616] text-white p-12 sm:p-24 text-center overflow-hidden shadow-lift border border-white/10">
-            <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-accent/25 blur-[140px] pointer-events-none" />
-            <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-[#284B3D]/30 blur-[140px] pointer-events-none" />
-            
-            <div className="relative z-10 max-w-3xl mx-auto space-y-6">
-              <span className="text-xs font-semibold uppercase tracking-[0.3em] text-accent bg-white/10 border border-white/20 px-5 py-2 rounded-full backdrop-blur-md inline-block">
-                The Heritage Collection
-              </span>
-              <h2 className="font-serif-display text-4xl sm:text-7xl font-bold tracking-tight leading-none text-balance">
-                Every Brand Tells A Story.<br />
-                <span className="text-gradient-gold italic">Let Yours Begin Here.</span>
-              </h2>
-              <p className="text-white/80 font-light text-base sm:text-xl max-w-xl mx-auto leading-relaxed">
-                Join visionaries, global unicorns, and premier corporate teams who entrust their desk culture to Swipe.
+          <div className="rounded-2xl bg-[#161616] text-white p-10 sm:p-16 text-center border border-white/10">
+            <div className="max-w-2xl mx-auto space-y-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-accent">
+                Corporate & Retail Orders
               </p>
-              <div className="flex flex-wrap gap-4 justify-center pt-6">
+              <h2 className="font-serif-display text-3xl sm:text-5xl font-bold tracking-tight leading-tight text-balance">
+                Outfit your team with stationery built to last.
+              </h2>
+              <p className="text-white/75 text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
+                Request a physical sample kit or browse ready-to-ship notebooks, pens, and desk accessories.
+              </p>
+              <div className="flex flex-wrap gap-3 justify-center pt-3">
                 <Link
                   to="/b2b"
-                  className="inline-flex items-center gap-3 bg-accent text-accent-foreground px-9 py-4 rounded-full text-xs font-semibold uppercase tracking-wider hover:bg-accent/90 transition-all shadow-glow hover:scale-105 active:scale-95"
-                  data-cursor-text="Start"
+                  className="inline-flex items-center gap-2 bg-accent text-accent-foreground px-7 py-3.5 rounded-lg text-xs font-semibold uppercase tracking-wider hover:bg-accent/90 transition-colors"
                 >
-                  Start Your Project <ArrowRight className="w-4 h-4" />
+                  Start a B2B Order <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
                   to="/shop"
-                  className="inline-flex items-center gap-3 border border-white/30 text-white px-9 py-4 rounded-full text-xs font-semibold uppercase tracking-wider hover:bg-white/10 transition-all"
+                  className="inline-flex items-center gap-2 border border-white/25 text-white px-7 py-3.5 rounded-lg text-xs font-semibold uppercase tracking-wider hover:bg-white/10 transition-colors"
                 >
                   Browse Catalog
                 </Link>

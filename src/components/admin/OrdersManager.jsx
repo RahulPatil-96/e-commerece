@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, FileDown, Search } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, FileDown, Search } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import { useToast } from '@/components/ui/use-toast';
 // Lazy-loaded: jsPDF + html2canvas + QRCode are heavy (≈620 kB). Only admins
@@ -14,7 +14,20 @@ const ORDER_TYPES = ['retail', 'wholesale', 'bulk', 'b2b'];
 
 /** @typedef {{ name?: string, text?: string, placement?: string, color?: string, font?: string, [key: string]: any }} Customization */
 /** @typedef {{ id: string | number, name: string, qty: number, price: number, customization?: Customization, customization_price?: number, [key: string]: any }} OrderLineItem */
-/** @typedef {{ id: string | number, customer_name?: string, email?: string, phone?: string, order_type?: string, status?: string, address?: string, city?: string, state?: string, pincode?: string, tracking_number?: string, items?: OrderLineItem[], payment_method?: string, discount?: number, subtotal?: number, shipping?: number, total?: number, created_date?: string, [key: string]: any }} OrderItem */
+/** @typedef {{ id: string | number, customer_name?: string, email?: string, phone?: string, order_type?: string, status?: string, address?: string, city?: string, state?: string, pincode?: string, tracking_number?: string, items?: OrderLineItem[], payment_method?: string, payment_status?: string, discount?: number, subtotal?: number, shipping?: number, total?: number, created_date?: string, [key: string]: any }} OrderItem */
+
+const paymentStatusColor = (/** @type {string | undefined} */ ps) => ({
+  paid: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20',
+  pending: 'bg-amber-500/10 text-amber-600 border-amber-500/20',
+  failed: 'bg-rose-500/10 text-rose-600 border-rose-500/20',
+  refunded: 'bg-secondary text-muted-foreground border-border/60',
+}[ps || 'pending'] || 'bg-secondary text-muted-foreground border-border/60');
+
+const paymentStatusLabel = (/** @type {string | undefined} */ ps) => {
+  if (ps === 'paid') return 'Accepted';
+  if (!ps) return 'Pending';
+  return ps;
+};
 
 const statusColor = (/** @type {string | undefined} */ s) => ({
   pending: 'bg-amber-500/10 text-amber-600 border-amber-500/20',
@@ -74,6 +87,7 @@ export default function OrdersManager() {
   const [orders, setOrders] = useState(/** @type {OrderItem[]} */ ([]));
   const [loading, setLoading] = useState(true);
   const [expandedOrderId, setExpandedOrderId] = useState(/** @type {string | number | null} */ (null));
+  const [updatingPaymentId, setUpdatingPaymentId] = useState(/** @type {string | number | null} */ (null));
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -106,6 +120,19 @@ export default function OrdersManager() {
       fetch();
     } catch (err) {
       toast({ title: 'Failed to update tracking', variant: 'destructive' });
+    }
+  };
+
+  const markPaymentAccepted = async (id) => {
+    setUpdatingPaymentId(id);
+    try {
+      await apiClient.entities.Order.update(id, { payment_status: 'paid' });
+      toast({ title: `Payment marked as accepted for Order #${id}` });
+      fetch();
+    } catch (err) {
+      toast({ title: 'Failed to mark payment as accepted', variant: 'destructive' });
+    } finally {
+      setUpdatingPaymentId(null);
     }
   };
 
@@ -178,20 +205,21 @@ export default function OrdersManager() {
       {/* Orders Table */}
       {loading ? (
         <div className="space-y-3">
-          {[...Array(5)].map((_, i) => <div key={i} className="h-16 bg-secondary animate-pulse rounded-2xl" />)}
+          {[...Array(5)].map((_, i) => <div key={i} className="h-14 bg-secondary animate-pulse rounded-xl" />)}
         </div>
       ) : (
-        <div className="overflow-x-auto border border-border/80 rounded-3xl bg-card shadow-soft">
+        <div className="overflow-x-auto border border-border rounded-xl bg-card">
           <Table className="w-full text-xs">
-            <TableHeader className="bg-secondary/60 border-b border-border/60">
+            <TableHeader className="bg-secondary/60 border-b border-border">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="text-left font-bold uppercase tracking-widest text-[10px] text-muted-foreground px-5 py-4">Order ID</TableHead>
-                <TableHead className="text-left font-bold uppercase tracking-widest text-[10px] text-muted-foreground px-5 py-4">Customer</TableHead>
-                <TableHead className="text-left font-bold uppercase tracking-widest text-[10px] text-muted-foreground px-5 py-4">Date</TableHead>
-                <TableHead className="text-left font-bold uppercase tracking-widest text-[10px] text-muted-foreground px-5 py-4">Type</TableHead>
-                <TableHead className="text-right font-bold uppercase tracking-widest text-[10px] text-muted-foreground px-5 py-4">Total</TableHead>
-                <TableHead className="text-center font-bold uppercase tracking-widest text-[10px] text-muted-foreground px-5 py-4">Status</TableHead>
-                <TableHead className="text-center font-bold uppercase tracking-widest text-[10px] text-muted-foreground px-5 py-4">Actions</TableHead>
+                <TableHead className="text-left font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Order ID</TableHead>
+                <TableHead className="text-left font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Customer</TableHead>
+                <TableHead className="text-left font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Date</TableHead>
+                <TableHead className="text-left font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Type</TableHead>
+                <TableHead className="text-right font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Total</TableHead>
+                <TableHead className="text-center font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Payment</TableHead>
+                <TableHead className="text-center font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Status</TableHead>
+                <TableHead className="text-center font-semibold uppercase tracking-wider text-[10px] text-muted-foreground px-4 py-3.5">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody className="divide-y divide-border/60">
@@ -215,6 +243,25 @@ export default function OrdersManager() {
                       </TableCell>
                       <TableCell className="px-5 py-4 text-right font-serif-display font-bold text-sm text-foreground">
                         ₹{(o.total || 0).toLocaleString('en-IN')}
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-center">
+                        <div className="flex flex-col items-center gap-1.5">
+                          <span className={`text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-full border ${paymentStatusColor(o.payment_status)}`}>
+                            {paymentStatusLabel(o.payment_status)}
+                          </span>
+                          {o.payment_status !== 'paid' && o.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => markPaymentAccepted(o.id)}
+                              disabled={updatingPaymentId === o.id}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 text-[10px] font-bold uppercase tracking-wider transition-colors disabled:opacity-50 whitespace-nowrap shadow-sm"
+                              title="Mark payment as accepted (e.g. received via WhatsApp)"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              {updatingPaymentId === o.id ? 'Saving...' : 'Payment Accepted'}
+                            </button>
+                          )}
+                        </div>
                       </TableCell>
 <TableCell className="px-5 py-4 text-center">
                         <Select
@@ -251,7 +298,7 @@ export default function OrdersManager() {
                     {/* Expanded Detail Panel */}
                     {isExpanded && (
                       <TableRow className="bg-secondary/20 hover:bg-secondary/20">
-                        <TableCell colSpan={7} className="p-6">
+                        <TableCell colSpan={8} className="p-6">
                           <div className="space-y-4 bg-card border border-border/80 rounded-2xl p-6 shadow-soft">
                             <div className="grid sm:grid-cols-2 gap-4 text-xs">
                               <div>
@@ -322,9 +369,32 @@ export default function OrdersManager() {
                             </div>
 
                             {/* Totals Breakdown */}
-                            <div className="pt-2 border-t border-border/60">
-                              <p className="font-bold uppercase tracking-wider text-[10px] text-muted-foreground mb-2">Payment Summary</p>
-                              <div className="max-w-xs ml-auto space-y-1.5 text-xs">
+                            <div className="pt-2 border-t border-border/60 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                              <div className="space-y-2 text-xs">
+                                <p className="font-bold uppercase tracking-wider text-[10px] text-muted-foreground">Payment Details</p>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="px-2.5 py-1 rounded-full bg-secondary border border-border/60 text-[11px] font-semibold uppercase">
+                                    {o.payment_method || 'COD'}
+                                  </span>
+                                  <span className={`px-2.5 py-1 rounded-full border text-[11px] font-bold uppercase ${paymentStatusColor(o.payment_status)}`}>
+                                    {o.payment_status === 'paid' ? 'Payment Accepted' : `Payment ${paymentStatusLabel(o.payment_status)}`}
+                                  </span>
+                                </div>
+                                {o.payment_status !== 'paid' && o.status !== 'cancelled' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => markPaymentAccepted(o.id)}
+                                    disabled={updatingPaymentId === o.id}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold transition-colors disabled:opacity-50 shadow-sm"
+                                  >
+                                    <CheckCircle2 className="w-4 h-4" />
+                                    {updatingPaymentId === o.id ? 'Marking Accepted...' : 'Mark as Payment Accepted'}
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="w-full max-w-xs sm:ml-auto space-y-1.5 text-xs">
+                                <p className="font-bold uppercase tracking-wider text-[10px] text-muted-foreground mb-2">Payment Summary</p>
                                 <div className="flex items-center justify-between">
                                   <span className="text-muted-foreground">Subtotal</span>
                                   <span className="font-semibold text-foreground">₹{(o.subtotal || 0).toLocaleString('en-IN')}</span>

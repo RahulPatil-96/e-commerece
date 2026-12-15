@@ -242,7 +242,7 @@ Interactive docs are available at \`/api-docs\`.`,
       post: {
         tags: ['Auth'],
         summary: 'Register a new user',
-        description: 'Creates a local account and sends a verification OTP email.',
+        description: 'Creates an active local account and returns an access token.',
         requestBody: {
           required: true,
           content: {
@@ -260,13 +260,14 @@ Interactive docs are available at \`/api-docs\`.`,
         },
         responses: {
           201: {
-            description: 'Registration pending email verification',
+            description: 'Account created and signed in',
             content: {
               'application/json': {
                 schema: {
                   type: 'object',
                   properties: {
                     message: { type: 'string' },
+                    access_token: { type: 'string' },
                     user: { $ref: '#/components/schemas/User' },
                   },
                 },

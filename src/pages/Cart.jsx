@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, CheckCircle2, CreditCard, Banknote, AlertCircle, Truck, Sparkles } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, CheckCircle2, /* CreditCard, */ Banknote, AlertCircle, Truck, Sparkles } from 'lucide-react';
 import { useCart } from '@/lib/cartContext';
 import { useAuth } from '@/lib/AuthContext';
 import { apiClient } from '@/api/apiClient';
@@ -13,9 +13,10 @@ import { INDIAN_STATES, validateShippingDetails } from '@/utils/indianValidation
 /** @typedef {{ id?: string | number, label?: string, full_name?: string, phone?: string, address?: string, city?: string, state?: string, pincode?: string, is_default?: boolean }} SavedAddress */
 /** @typedef {{ code: string, discount_type: string, discount_value: number | string, [key: string]: any }} Coupon */
 /** @typedef {{ customer_name?: string, email?: string, phone?: string, address?: string, city?: string, state?: string, pincode?: string }} ValidationErrors */
-/** @typedef {{ razorpay_payment_id: string, razorpay_signature: string, razorpay_order_id?: string }} RazorpayResponse */
-/** @typedef {{ keyId?: string, amount: number, currency?: string, orderId: string, isConfigured?: boolean, publishableKey?: string }} PaymentOrder */
-/** @typedef {any} RazorpayCtor */
+// Razorpay typedefs commented out while only Cash on Delivery is enabled
+// /** @typedef {{ razorpay_payment_id: string, razorpay_signature: string, razorpay_order_id?: string }} RazorpayResponse */
+// /** @typedef {{ keyId?: string, amount: number, currency?: string, orderId: string, isConfigured?: boolean, publishableKey?: string }} PaymentOrder */
+// /** @typedef {any} RazorpayCtor */
 
 export default function Cart() {
   const { items, removeItem, updateQty, subtotal, mode, clearCart, itemPrice } = useCart();
@@ -25,7 +26,7 @@ export default function Cart() {
   const [placed, setPlaced] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [validationErrors, setValidationErrors] = useState(/** @type {ValidationErrors} */ ({}));
-  const [paymentMethod, setPaymentMethod] = useState(/** @type {'online' | 'cod'} */ ('online'));
+  const [paymentMethod /* , setPaymentMethod */] = useState(/** @type {'cod'} */ ('cod'));
   const [couponCode, setCouponCode] = useState('');
   const [couponApplied, setCouponApplied] = useState(/** @type {Coupon | null} */ (null));
   const [applyingCoupon, setApplyingCoupon] = useState(false);
@@ -158,18 +159,19 @@ export default function Cart() {
     setCouponError('');
   };
 
-  const loadRazorpayScript = async () => {
-    if (/** @type {RazorpayCtor} */ (window).Razorpay) return true;
-
-    return new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.async = true;
-      script.onload = () => resolve(true);
-      script.onerror = () => reject(new Error('Unable to load Razorpay payment gateway.'));
-      document.body.appendChild(script);
-    });
-  };
+  // Razorpay checkout script loader commented out — only Cash on Delivery is active
+  // const loadRazorpayScript = async () => {
+  //   if (/** @type {RazorpayCtor} */ (window).Razorpay) return true;
+  //
+  //   return new Promise((resolve, reject) => {
+  //     const script = document.createElement('script');
+  //     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+  //     script.async = true;
+  //     script.onload = () => resolve(true);
+  //     script.onerror = () => reject(new Error('Unable to load Razorpay payment gateway.'));
+  //     document.body.appendChild(script);
+  //   });
+  // };
 
   const placeOrder = async (/** @type {import('react').FormEvent<HTMLFormElement>} */ e) => {
     e.preventDefault();
@@ -185,19 +187,22 @@ export default function Cart() {
     setCheckingOut(true);
 
     try {
+      await apiClient.entities.Order.create({
+        ...form,
+        items: items.map(i => ({ id: i.id, name: i.name, qty: i.qty, product_id: i.id, customization: i.customization || null })),
+        order_type: mode,
+        status: 'pending',
+        payment_method: 'cod',
+        payment_status: 'pending',
+        coupon_code: couponApplied?.code || null,
+      });
+      saveShippingAddress();
+      clearCart();
+      setPlaced(true);
+
+      /* Razorpay Online Payment flow commented out
       if (paymentMethod === 'cod') {
-        await apiClient.entities.Order.create({
-          ...form,
-          items: items.map(i => ({ id: i.id, name: i.name, qty: i.qty, product_id: i.id, customization: i.customization || null })),
-          order_type: mode,
-          status: 'pending',
-          payment_method: 'cod',
-          payment_status: 'pending',
-          coupon_code: couponApplied?.code || null,
-        });
-        saveShippingAddress();
-        clearCart();
-        setPlaced(true);
+        ...
       } else {
         const paymentConfig = await apiClient.payments.config();
         if (!paymentConfig?.isConfigured || !paymentConfig.publishableKey) {
@@ -243,7 +248,7 @@ export default function Cart() {
               setCheckingOut(false);
             },
           },
-          handler: async (/** @type {RazorpayResponse} */ response) => {
+          handler: async (response) => {
             await apiClient.entities.Order.create({
               ...form,
               items: items.map(i => ({ id: i.id, name: i.name, qty: i.qty, product_id: i.id, customization: i.customization || null })),
@@ -262,10 +267,11 @@ export default function Cart() {
           },
         };
 
-        const RazorpayCtor = /** @type {RazorpayCtor} */ (window).Razorpay;
+        const RazorpayCtor = window.Razorpay;
         const rzp = new RazorpayCtor(options);
         rzp.open();
       }
+      */
     } catch (error) {
       setPaymentError(error instanceof Error ? error.message : 'Unable to place order.');
     } finally {
@@ -561,7 +567,8 @@ export default function Cart() {
             {/* Payment Method Tabs */}
             <div className="space-y-3 pt-4 border-t border-border/60">
               <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Payment Method</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
+                {/* Razorpay Online Payment Option commented out — Cash on Delivery only
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('online')}
@@ -577,10 +584,9 @@ export default function Cart() {
                     <p className="text-[10px] text-muted-foreground">UPI, Cards, NetBanking</p>
                   </div>
                 </button>
+                */}
 
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('cod')}
+                <div
                   className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all ${
                     paymentMethod === 'cod'
                       ? 'border-accent bg-accent-soft/40 shadow-soft'
@@ -590,9 +596,9 @@ export default function Cart() {
                   <Banknote className="w-5 h-5 text-accent shrink-0" />
                   <div>
                     <p className="text-xs font-bold text-foreground">Cash on Delivery</p>
-                    <p className="text-[10px] text-muted-foreground">Pay upon arrival</p>
+                    <p className="text-[10px] text-muted-foreground">Pay upon arrival (or via WhatsApp confirmation)</p>
                   </div>
-                </button>
+                </div>
               </div>
             </div>
 
@@ -608,7 +614,7 @@ export default function Cart() {
               disabled={checkingOut || !canCheckout}
               className="w-full bg-primary text-primary-foreground py-4 rounded-full text-xs font-semibold uppercase tracking-wider hover:bg-accent hover:text-accent-foreground transition-all duration-300 shadow-lift disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {checkingOut ? 'Processing Payment...' : `Complete Order · ₹${total.toLocaleString('en-IN')}`}
+              {checkingOut ? 'Placing Order...' : `Complete Order · ₹${total.toLocaleString('en-IN')}`}
             </button>
           </form>
         </div>
@@ -634,7 +640,7 @@ export default function Cart() {
                   <input
                     value={couponCode}
                     onChange={e => setCouponCode(e.target.value)}
-                    placeholder="Swipe10"
+                    placeholder="Enter coupon code"
                     className="flex-1 px-4 py-2.5 rounded-2xl bg-secondary border border-border/80 text-xs font-medium uppercase focus:outline-none focus:ring-2 focus:ring-accent"
                   />
                   <button
