@@ -7,6 +7,7 @@ import { apiClient } from '@/api/apiClient';
 import { Image } from '@/components/ui/image';
 import PageMeta from '@/components/PageMeta';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { INDIAN_STATES, validateShippingDetails } from '@/utils/indianValidation';
 
 /** @typedef {{ customer_name: string, email: string, phone: string, address: string, city: string, state: string, pincode: string }} ShippingForm */
@@ -24,6 +25,7 @@ export default function Cart() {
   const navigate = useNavigate();
   const [checkingOut, setCheckingOut] = useState(false);
   const [placed, setPlaced] = useState(false);
+  const [orderConfirmationOpen, setOrderConfirmationOpen] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [validationErrors, setValidationErrors] = useState(/** @type {ValidationErrors} */ ({}));
   const [paymentMethod /* , setPaymentMethod */] = useState(/** @type {'cod'} */ ('cod'));
@@ -173,7 +175,7 @@ export default function Cart() {
   //   });
   // };
 
-  const placeOrder = async (/** @type {import('react').FormEvent<HTMLFormElement>} */ e) => {
+  const placeOrder = (/** @type {import('react').FormEvent<HTMLFormElement>} */ e) => {
     e.preventDefault();
     setValidationErrors({});
     setPaymentError('');
@@ -184,6 +186,10 @@ export default function Cart() {
       return;
     }
 
+    setOrderConfirmationOpen(true);
+  };
+
+  const confirmPlaceOrder = async () => {
     setCheckingOut(true);
 
     try {
@@ -196,6 +202,7 @@ export default function Cart() {
         payment_status: 'pending',
         coupon_code: couponApplied?.code || null,
       });
+      setOrderConfirmationOpen(false);
       saveShippingAddress();
       clearCart();
       setPlaced(true);
@@ -273,6 +280,7 @@ export default function Cart() {
       }
       */
     } catch (error) {
+      setOrderConfirmationOpen(false);
       setPaymentError(error instanceof Error ? error.message : 'Unable to place order.');
     } finally {
       setCheckingOut(false);
@@ -469,7 +477,7 @@ export default function Cart() {
                   required
                   value={form.customer_name}
                   onChange={e => setForm({ ...form, customer_name: e.target.value })}
-                  placeholder="Rahul Patil"
+                  placeholder="Amit Kumar"
                   className="w-full px-4 py-3 rounded-2xl bg-secondary border border-border/80 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-accent"
                 />
                 {validationErrors.customer_name && <p className="text-[11px] text-destructive mt-1">{validationErrors.customer_name}</p>}
@@ -688,6 +696,16 @@ export default function Cart() {
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={orderConfirmationOpen}
+        onOpenChange={setOrderConfirmationOpen}
+        title="Place this order?"
+        description={`Confirm your order of ₹${total.toLocaleString('en-IN')} with Cash on Delivery. Check your delivery details before proceeding.`}
+        confirmLabel="Confirm order"
+        cancelLabel="Review details"
+        loading={checkingOut}
+        onConfirm={confirmPlaceOrder}
+      />
     </div>
   );
 }

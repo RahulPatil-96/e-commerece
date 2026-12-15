@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, CircleHelp } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,12 +37,18 @@ export default function ConfirmDialog({
   loading = false,
   onConfirm,
 }) {
+  const ConfirmationIcon = destructive ? AlertTriangle : CircleHelp;
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="max-w-md rounded-3xl border-border/80 bg-card shadow-lift">
         <AlertDialogHeader className="text-center sm:text-left">
-          <div className="mx-auto sm:mx-0 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-500 border border-rose-500/20 mb-1">
-            <AlertTriangle className="h-6 w-6" />
+          <div className={`mx-auto sm:mx-0 mb-1 flex h-12 w-12 items-center justify-center rounded-2xl border ${
+            destructive
+              ? 'border-rose-500/20 bg-rose-500/10 text-rose-500'
+              : 'border-accent/20 bg-accent-soft text-accent'
+          }`}>
+            <ConfirmationIcon className="h-6 w-6" aria-hidden="true" />
           </div>
           <AlertDialogTitle className="font-serif-display text-xl font-bold text-foreground">
             {title}

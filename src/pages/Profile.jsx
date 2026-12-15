@@ -6,6 +6,7 @@ import { apiClient } from '@/api/apiClient';
 import { useToast } from '@/components/ui/use-toast';
 import PageMeta from '@/components/PageMeta';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { INDIAN_STATES, validateShippingDetails } from '@/utils/indianValidation';
 
 /** @typedef {{ id: number, email: string, first_name?: string, last_name?: string, phone?: string, role?: string, is_verified?: boolean, auth_provider?: string, avatar_url?: string, created_at?: string }} ProfileUser */
@@ -41,6 +42,8 @@ export default function Profile() {
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState(/** @type {string | number | null} */ (null));
   const [savingAddress, setSavingAddress] = useState(false);
+  const [addressToDelete, setAddressToDelete] = useState(/** @type {SavedAddress | null} */ (null));
+  const [deletingAddress, setDeletingAddress] = useState(false);
   const [addressErrors, setAddressErrors] = useState(/** @type {Record<string, string>} */ ({}));
   const [addressForm, setAddressForm] = useState(/** @type {SavedAddress} */ (DEFAULT_ADDRESS_FORM));
 
@@ -209,9 +212,15 @@ export default function Profile() {
     }
   };
 
-  const handleDeleteAddress = async (/** @type {string | number | undefined} */ id) => {
+  const handleDeleteAddress = (/** @type {SavedAddress} */ address) => {
+    if (!address.id) return;
+    setAddressToDelete(address);
+  };
+
+  const confirmDeleteAddress = async () => {
+    const id = addressToDelete?.id;
     if (!id) return;
-    if (!window.confirm('Delete this address?')) return;
+    setDeletingAddress(true);
     try {
       await apiClient.entities.User.addresses.delete(id);
       const updated = await apiClient.entities.User.addresses.list();
@@ -224,6 +233,9 @@ export default function Profile() {
         description: err instanceof Error ? err.message : 'Something went wrong',
         variant: 'destructive',
       });
+    } finally {
+      setDeletingAddress(false);
+      setAddressToDelete(null);
     }
   };
 
@@ -543,7 +555,7 @@ export default function Profile() {
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
-                          onClick={() => handleDeleteAddress(addr.id)}
+                          onClick={() => handleDeleteAddress(addr)}
                           className="p-1.5 hover:bg-secondary rounded-sm transition-colors text-muted-foreground hover:text-destructive"
                           title="Delete"
                         >
@@ -712,6 +724,18 @@ export default function Profile() {
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={Boolean(addressToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setAddressToDelete(null);
+        }}
+        title="Delete saved address?"
+        description={addressToDelete ? `Delete the saved address for ${addressToDelete.city || addressToDelete.label || 'this location'}? This action cannot be undone.` : ''}
+        confirmLabel="Delete address"
+        destructive
+        loading={deletingAddress}
+        onConfirm={confirmDeleteAddress}
+      />
     </div>
   );
 }

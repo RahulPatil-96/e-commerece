@@ -5,6 +5,7 @@ import { apiClient } from '@/api/apiClient';
 import { useToast } from '@/components/ui/use-toast';
 import { Image } from '@/components/ui/image';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const AUDIENCES = ['both', 'retail', 'wholesale'];
 
@@ -91,6 +92,8 @@ export default function ProductManager() {
   const [form, setForm] = useState(/** @type {ProductForm} */ (EMPTY));
   const [tagInput, setTagInput] = useState('');
   const [saving, setSaving] = useState(false);
+  const [productToDelete, setProductToDelete] = useState(/** @type {Product | null} */ (null));
+  const [deletingProduct, setDeletingProduct] = useState(false);
 
   const [categoryOptions, setCategoryOptions] = useState(/** @type {string[]} */ ([]));
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -137,14 +140,20 @@ export default function ProductManager() {
     setModalOpen(true);
   };
 
-  const handleDelete = async (p) => {
-    if (!window.confirm(`Delete "${p.name}"?`)) return;
+  const handleDelete = (p) => setProductToDelete(p);
+
+  const confirmDeleteProduct = async () => {
+    if (!productToDelete) return;
+    setDeletingProduct(true);
     try {
-      await apiClient.entities.Product.delete(p.id);
+      await apiClient.entities.Product.delete(productToDelete.id);
       toast({ title: 'Product deleted' });
       fetchProducts();
     } catch (err) {
       toast({ title: 'Failed to delete product', variant: 'destructive' });
+    } finally {
+      setDeletingProduct(false);
+      setProductToDelete(null);
     }
   };
 
@@ -570,6 +579,18 @@ export default function ProductManager() {
         </div>,
         document.body
       )}
+      <ConfirmDialog
+        open={Boolean(productToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setProductToDelete(null);
+        }}
+        title="Delete product?"
+        description={productToDelete ? `Delete "${productToDelete.name}"? This action cannot be undone.` : ''}
+        confirmLabel="Delete product"
+        destructive
+        loading={deletingProduct}
+        onConfirm={confirmDeleteProduct}
+      />
     </div>
   );
 }

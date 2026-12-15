@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, X, Search, FolderTree } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import { useToast } from '@/components/ui/use-toast';
 import { Image } from '@/components/ui/image';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const EMPTY = {
   name: '',
@@ -20,6 +21,8 @@ export default function CategoryManager() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [categoryToDelete, setCategoryToDelete] = useState(null);
+  const [deletingCategory, setDeletingCategory] = useState(false);
 
   const fetchCategories = () => {
     setLoading(true);
@@ -48,14 +51,20 @@ export default function CategoryManager() {
     setModalOpen(true);
   };
 
-  const handleDelete = async (cat) => {
-    if (!window.confirm(`Delete category "${cat.name}"?`)) return;
+  const handleDelete = (cat) => setCategoryToDelete(cat);
+
+  const confirmDeleteCategory = async () => {
+    if (!categoryToDelete) return;
+    setDeletingCategory(true);
     try {
-      await apiClient.entities.Category.delete(cat.id);
+      await apiClient.entities.Category.delete(categoryToDelete.id);
       toast({ title: 'Category deleted' });
       fetchCategories();
     } catch {
       toast({ title: 'Failed to delete category', variant: 'destructive' });
+    } finally {
+      setDeletingCategory(false);
+      setCategoryToDelete(null);
     }
   };
 
@@ -179,6 +188,18 @@ export default function CategoryManager() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(categoryToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setCategoryToDelete(null);
+        }}
+        title="Delete category?"
+        description={categoryToDelete ? `Delete "${categoryToDelete.name}"? This action cannot be undone.` : ''}
+        confirmLabel="Delete category"
+        destructive
+        loading={deletingCategory}
+        onConfirm={confirmDeleteCategory}
+      />
     </div>
   );
 }
