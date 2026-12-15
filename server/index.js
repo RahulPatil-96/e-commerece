@@ -41,7 +41,7 @@ app.set('trust proxy', 1);
 // CORS configuration - restrict to specific origins
 const allowedOrigins = process.env.CORS_ORIGINS
   ? process.env.CORS_ORIGINS.split(',').map(s => s.trim())
-  : ['http://localhost:5173', 'http://localhost:5000'];
+  : ['http://localhost:5173', 'http://localhost:5000', 'https://e-commerece-rwnh.onrender.com'];
 
 app.use(cors({
   origin: (origin, callback) => {
