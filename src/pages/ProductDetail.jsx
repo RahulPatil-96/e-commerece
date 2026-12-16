@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Star, Minus, Plus, ShoppingBag, ArrowLeft, Truck, RotateCcw, ShieldCheck, Heart, Share2, Sparkles } from 'lucide-react';
+import { Star, Minus, Plus, ShoppingBag, ArrowLeft, Truck, Heart, Share2, Sparkles } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import { useCart } from '@/lib/cartContext';
 import { useAuth } from '@/lib/AuthContext';
@@ -25,7 +25,7 @@ export default function ProductDetail() {
   const [activeImage, setActiveImage] = useState(0);
   const [customization, setCustomization] = useState(DEFAULT_CUSTOM);
   const [wishlisted, setWishlisted] = useState(false);
-  const { addItem, mode } = useCart();
+  const { addItem, mode, canSwitchMode } = useCart();
   const { user, isAuthenticated } = useAuth();
   const { toast } = useToast();
 
@@ -42,6 +42,7 @@ export default function ProductDetail() {
     apiClient.entities.Product.get(id)
       .then(async (p) => {
         setProduct(p);
+        setQty(mode === 'wholesale' ? Math.max(1, p.bulk_min_qty || 1) : 1);
         if (isAuthenticated && user) {
           try {
             const wish = await apiClient.entities.Wishlist.check(p.id);
@@ -54,11 +55,22 @@ export default function ProductDetail() {
         const relatedItems = Array.isArray(rel) ? rel : [];
         setRelated(relatedItems.filter((r) => String(r.id) !== String(p.id)).slice(0, 4));
       })
+      .catch(() => {
+        setProduct(null);
+      })
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, user?.role, mode]);
 
-  const displayPrice = product ? (mode === 'wholesale' ? (product.wholesale_price || product.price || 0) : (product.price || 0)) : 0;
-  const savings = product && mode === 'wholesale' && product.wholesale_price && product.price
+  const minQty = product && mode === 'wholesale' ? Math.max(1, Number(product.bulk_min_qty) || 1) : 1;
+
+  useEffect(() => {
+    if (product) {
+      setQty((prev) => Math.max(minQty, mode === 'wholesale' ? minQty : prev));
+    }
+  }, [minQty, mode, product?.id]);
+
+  const displayPrice = product ? (mode === 'wholesale' ? (product.wholesale_price ?? product.price ?? 0) : (product.price ?? 0)) : 0;
+  const savings = product && canSwitchMode && mode === 'wholesale' && product.wholesale_price != null && product.price > product.wholesale_price
     ? product.price - product.wholesale_price : 0;
   const customCost = product?.personalizable && customization.name ? (product.customization_price || 0) : 0;
   const unitPrice = (displayPrice || 0) + customCost;
@@ -66,15 +78,26 @@ export default function ProductDetail() {
   const gallery = product ? [product.image_url, ...(product.gallery || [])].filter(Boolean) : [];
 
   const handleAdd = () => {
-    if (!product) return;
-    const customData = product.personalizable && customization.name ? { ...customization } : null;
-    addItem(product, qty, customData);
-    toast({ title: 'Added to cart', description: `${qty} × ${product.name}${customData ? ' (Personalized)' : ''}` });
+    if (!product) return false;
+    try {
+      const customData = product.personalizable && customization.name ? { ...customization } : null;
+      addItem(product, qty, customData);
+      toast({ title: 'Added to cart', description: `${qty} × ${product.name}${customData ? ' (Personalized)' : ''}` });
+      return true;
+    } catch (err) {
+      toast({
+        title: 'Cannot add to cart',
+        description: err instanceof Error ? err.message : 'Please check minimum order quantity.',
+        variant: 'destructive',
+      });
+      return false;
+    }
   };
 
   const handleBuyNow = () => {
-    handleAdd();
-    navigate('/cart');
+    if (handleAdd()) {
+      navigate('/cart');
+    }
   };
 
   const handleShare = () => {
@@ -137,11 +160,47 @@ export default function ProductDetail() {
     product.weight ? { label: 'Weight', value: product.weight } : null,
   ].filter(Boolean);
 
+  const productCanonical = `https://swipe4gift.com/product/${product.slug || product.id}`;
+  const productStructuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name,
+    image: gallery.length > 0 ? gallery : [product.image_url].filter(Boolean),
+    description: product.description || product.long_description || 'Premium stationery from Swipe4Gift.',
+    sku: product.sku || String(product.id),
+    category: product.category || 'Stationery',
+    brand: {
+      '@type': 'Brand',
+      name: 'Swipe4Gift',
+    },
+    offers: {
+      '@type': 'Offer',
+      url: productCanonical,
+      priceCurrency: 'INR',
+      price: Number(unitPrice || 0),
+      availability: Number(product.stock ?? 1) > 0
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+    },
+    ...(Number(product.rating) > 0
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: Number(product.rating).toFixed(1),
+            reviewCount: 1,
+          },
+        }
+      : {}),
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-16">
       <PageMeta
         title={product?.name || 'Product'}
-        description={product ? `${product.name} — ${product.description || 'Premium stationery from Swipe.'}` : 'View product details from Swipe Stationery.'}
+        description={product ? `${product.name} — ${product.description || 'Premium stationery from Swipe4Gift.'}` : 'View product details from Swipe4Gift Stationery.'}
+        image={gallery[0] || product.image_url}
+        canonical={productCanonical}
+        structuredData={productStructuredData}
       />
 
       {/* Back button */}
@@ -177,12 +236,14 @@ export default function ProductDetail() {
               {gallery.map((img, i) => (
                 <button
                   key={i}
+                  type="button"
+                  aria-label={`View image ${i + 1} of ${product.name}`}
                   onClick={() => setActiveImage(i)}
                   className={`w-20 h-24 rounded-2xl overflow-hidden border-2 transition-all shrink-0 shadow-soft ${
                     activeImage === i ? 'border-accent ring-2 ring-accent/30 scale-105' : 'border-transparent opacity-60 hover:opacity-100'
                   }`}
                 >
-                  <Image src={img} alt="" className="w-full h-full object-cover" fittingType="fill" />
+                  <Image src={img} alt={`${product.name} thumbnail ${i + 1}`} className="w-full h-full object-cover" fittingType="fill" />
                 </button>
               ))}
             </div>
@@ -214,9 +275,12 @@ export default function ProductDetail() {
           )}
 
           {/* Pricing */}
-          <div className="flex items-baseline gap-3 pt-2">
+          <div className="flex flex-wrap items-baseline gap-3 pt-2">
             <span className="font-serif-display text-4xl font-bold text-foreground">
               ₹{unitPrice.toLocaleString('en-IN')}
+            </span>
+            <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-secondary text-muted-foreground border border-border/60">
+              {mode === 'wholesale' ? 'Wholesale Rate' : 'Retail Price'}
             </span>
             {savings > 0 && (
               <>
@@ -238,7 +302,7 @@ export default function ProductDetail() {
                 <Sparkles className="w-3.5 h-3.5" /> Wholesale Tiered Pricing Active
               </p>
               <p className="text-xs text-muted-foreground font-light">
-                Minimum order quantity: {product.bulk_min_qty || 1} units. Displayed prices reflect high-volume B2B discount rates.
+                Minimum order quantity (MOQ): <strong className="text-foreground font-semibold">{minQty} {minQty === 1 ? 'unit' : 'units'}</strong>. Displayed prices reflect wholesale B2B rates.
               </p>
             </div>
           )}
@@ -269,14 +333,28 @@ export default function ProductDetail() {
             <div className="flex items-center gap-4">
               <div className="flex items-center border border-border/80 rounded-full bg-secondary p-1">
                 <button
-                  onClick={() => setQty(Math.max(1, qty - 1))}
-                  className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-card transition-colors"
+                  type="button"
+                  onClick={() => setQty(Math.max(minQty, qty - 1))}
+                  disabled={qty <= minQty}
+                  className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-card transition-colors disabled:opacity-40"
                   aria-label="Decrease quantity"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
-                <span className="w-12 text-center text-sm font-bold text-foreground">{qty}</span>
+                <input
+                  type="number"
+                  min={minQty}
+                  value={qty}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    setQty(Number.isNaN(parsed) ? minQty : Math.max(1, parsed));
+                  }}
+                  onBlur={() => setQty((prev) => Math.max(minQty, prev))}
+                  aria-label="Quantity"
+                  className="w-14 bg-transparent text-center text-sm font-bold text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
                 <button
+                  type="button"
                   onClick={() => setQty(qty + 1)}
                   className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-card transition-colors"
                   aria-label="Increase quantity"
@@ -337,19 +415,27 @@ export default function ProductDetail() {
           )}
 
           {/* Trust Highlights */}
-          <div className="grid grid-cols-3 gap-3 pt-6 border-t border-border/60">
-            {[
-              { icon: Truck, label: 'Complimentary Delivery' },
-              { icon: RotateCcw, label: '30-Day Guarantee' },
-              { icon: ShieldCheck, label: 'Enterprise Quality' },
-            ].map((b, i) => (
-              <div key={i} className="text-center p-4 rounded-2xl bg-card border border-border/80 shadow-soft space-y-2">
-                <div className="w-9 h-9 rounded-xl bg-accent-soft flex items-center justify-center mx-auto text-accent">
-                  <b.icon className="w-4 h-4" />
-                </div>
-                <p className="text-[11px] font-semibold text-foreground">{b.label}</p>
+          <div className={`grid ${product.personalizable ? 'sm:grid-cols-2' : 'sm:grid-cols-1'} gap-3 pt-6 border-t border-border/60`}>
+            <Link to="/shipping" className="flex items-center gap-3 p-4 rounded-2xl bg-card border border-border/80 shadow-soft hover:border-accent/50 transition-colors">
+              <div className="w-9 h-9 rounded-xl bg-accent-soft flex items-center justify-center shrink-0 text-accent">
+                <Truck className="w-4 h-4" />
               </div>
-            ))}
+              <div>
+                <p className="text-xs font-semibold text-foreground">Free standard shipping on orders of ₹999 or more</p>
+                <p className="text-[11px] text-muted-foreground">₹49 below ₹999 · See delivery details</p>
+              </div>
+            </Link>
+            {product.personalizable && (
+              <div className="flex items-center gap-3 p-4 rounded-2xl bg-card border border-border/80 shadow-soft">
+                <div className="w-9 h-9 rounded-xl bg-accent-soft flex items-center justify-center shrink-0 text-accent">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-foreground">Personalization available</p>
+                  <p className="text-[11px] text-muted-foreground">See options above</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

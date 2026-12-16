@@ -1,9 +1,52 @@
 import express from 'express';
+import { z } from 'zod';
 import { query } from '../db.js';
-import { authenticateToken, requireAuth, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin, normalizeRole, isAdminRole } from '../middleware/auth.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
+
+const createCouponSchema = z.object({
+  code: z.string().trim().min(2).max(50),
+  description: z.string().trim().max(500).nullable().optional(),
+  discount_type: z.enum(['percentage', 'fixed']),
+  discount_value: z.coerce.number().positive(),
+  min_order_value: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.coerce.number().min(0).nullable().optional()),
+  max_uses: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.coerce.number().int().positive().nullable().optional()),
+  valid_from: z.string().nullable().optional(),
+  valid_until: z.string().nullable().optional(),
+  applicable_to: z.enum(['all', 'retail', 'wholesale']).optional().default('all'),
+}).refine(
+  (d) => !(d.discount_type === 'percentage' && d.discount_value > 100),
+  { message: 'Percentage discount must be between 0 and 100' }
+);
+
+const updateCouponSchema = z.object({
+  code: z.string().trim().min(2).max(50).optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  discount_type: z.enum(['percentage', 'fixed']).optional(),
+  discount_value: z.coerce.number().positive().optional(),
+  min_order_value: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.coerce.number().min(0).nullable().optional()),
+  max_uses: z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), z.coerce.number().int().positive().nullable().optional()),
+  valid_from: z.string().nullable().optional(),
+  valid_until: z.string().nullable().optional(),
+  is_active: z.boolean().optional(),
+  applicable_to: z.enum(['all', 'retail', 'wholesale']).optional(),
+});
+
+async function resolveCouponMode(req, requestedMode = 'retail') {
+  if (!req.user?.id) return 'retail';
+  try {
+    const res = await query('SELECT role FROM users WHERE id = $1', [req.user.id]);
+    const role = res.rows[0] ? normalizeRole(res.rows[0].role) : normalizeRole(req.user.role);
+    if (isAdminRole(role)) return requestedMode === 'wholesale' ? 'wholesale' : 'retail';
+    return role === 'wholesale' ? 'wholesale' : 'retail';
+  } catch {
+    const role = normalizeRole(req.user.role);
+    if (isAdminRole(role)) return requestedMode === 'wholesale' ? 'wholesale' : 'retail';
+    return role === 'wholesale' ? 'wholesale' : 'retail';
+  }
+}
 
 function formatCoupon(row) {
   if (!row) return null;
@@ -20,10 +63,11 @@ function formatCoupon(row) {
 
 // GET /api/coupons/validate/:code — Validate and get coupon details.
 // Public (no auth) so guests can validate a coupon before checkout.
-router.get('/validate/:code', async (req, res) => {
+router.get('/validate/:code', authenticateToken, async (req, res) => {
   try {
     const { code } = req.params;
-    const { order_subtotal, mode = 'retail' } = req.query;
+    const { order_subtotal, mode: requestedMode = 'retail' } = req.query;
+    const mode = await resolveCouponMode(req, requestedMode);
 
     const result = await query(
       `SELECT * FROM coupons 
@@ -68,9 +112,10 @@ router.get('/validate/:code', async (req, res) => {
 // Coupon usage is incremented only when an order is actually created
 // (see server/routes/orders.js POST /). This prevents abandoned carts from
 // exhausting coupon limits.
-router.post('/apply', async (req, res) => {
+router.post('/apply', authenticateToken, async (req, res) => {
   try {
-    const { coupon_code, order_subtotal, mode = 'retail' } = req.body;
+    const { coupon_code, order_subtotal, mode: requestedMode = 'retail' } = req.body;
+    const mode = await resolveCouponMode(req, requestedMode);
 
     if (!coupon_code) {
       return res.status(400).json({ message: 'coupon_code is required' });
@@ -142,21 +187,8 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
       max_uses,
       valid_from,
       valid_until,
-      applicable_to = 'all'
-    } = req.body;
-
-    // Validation
-    if (!code || !discount_type || !discount_value) {
-      return res.status(400).json({ message: 'code, discount_type, and discount_value are required' });
-    }
-
-    if (!['percentage', 'fixed'].includes(discount_type)) {
-      return res.status(400).json({ message: 'discount_type must be "percentage" or "fixed"' });
-    }
-
-    if (discount_type === 'percentage' && (discount_value < 0 || discount_value > 100)) {
-      return res.status(400).json({ message: 'Percentage discount must be between 0 and 100' });
-    }
+      applicable_to,
+    } = createCouponSchema.parse(req.body);
 
     const result = await query(
       `INSERT INTO coupons (code, description, discount_type, discount_value, min_order_value, max_uses, valid_from, valid_until, applicable_to)
@@ -167,7 +199,10 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
 
     return res.status(201).json(formatCoupon(result.rows[0]));
   } catch (error) {
-    if (error.message.includes('duplicate key')) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid coupon data' });
+    }
+    if (error.code === '23505' || String(error.message).includes('duplicate key')) {
       return res.status(400).json({ message: 'Coupon code already exists' });
     }
     logger.error('Create coupon error:', { error: error.message });
@@ -189,7 +224,7 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
       valid_until,
       is_active,
       applicable_to
-    } = req.body;
+    } = updateCouponSchema.parse(req.body);
 
     const updates = [];
     const values = [];
@@ -253,6 +288,9 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
     return res.json(formatCoupon(result.rows[0]));
   } catch (error) {
     logger.error('Update coupon error:', { error: error.message });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid coupon update' });
+    }
     res.status(500).json({ message: 'Failed to update coupon' });
   }
 });

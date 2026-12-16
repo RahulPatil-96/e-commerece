@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, CheckCircle2, /* CreditCard, */ Banknote, AlertCircle, Truck, Sparkles } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, CheckCircle2, Banknote, AlertCircle, Truck, Sparkles, CalendarClock } from 'lucide-react';
 import { useCart } from '@/lib/cartContext';
 import { useAuth } from '@/lib/AuthContext';
+import { useToast } from '@/components/ui/use-toast';
 import { apiClient } from '@/api/apiClient';
 import { Image } from '@/components/ui/image';
 import PageMeta from '@/components/PageMeta';
@@ -14,21 +15,19 @@ import { INDIAN_STATES, validateShippingDetails } from '@/utils/indianValidation
 /** @typedef {{ id?: string | number, label?: string, full_name?: string, phone?: string, address?: string, city?: string, state?: string, pincode?: string, is_default?: boolean }} SavedAddress */
 /** @typedef {{ code: string, discount_type: string, discount_value: number | string, [key: string]: any }} Coupon */
 /** @typedef {{ customer_name?: string, email?: string, phone?: string, address?: string, city?: string, state?: string, pincode?: string }} ValidationErrors */
-// Razorpay typedefs commented out while only Cash on Delivery is enabled
-// /** @typedef {{ razorpay_payment_id: string, razorpay_signature: string, razorpay_order_id?: string }} RazorpayResponse */
-// /** @typedef {{ keyId?: string, amount: number, currency?: string, orderId: string, isConfigured?: boolean, publishableKey?: string }} PaymentOrder */
-// /** @typedef {any} RazorpayCtor */
 
 export default function Cart() {
   const { items, removeItem, updateQty, subtotal, mode, clearCart, itemPrice } = useCart();
   const { user } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
   const [checkingOut, setCheckingOut] = useState(false);
   const [placed, setPlaced] = useState(false);
   const [orderConfirmationOpen, setOrderConfirmationOpen] = useState(false);
+  const [clearBagDialogOpen, setClearBagDialogOpen] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [validationErrors, setValidationErrors] = useState(/** @type {ValidationErrors} */ ({}));
-  const [paymentMethod /* , setPaymentMethod */] = useState(/** @type {'cod'} */ ('cod'));
+  const [paymentMethod] = useState(/** @type {'cod'} */ ('cod'));
   const [couponCode, setCouponCode] = useState('');
   const [couponApplied, setCouponApplied] = useState(/** @type {Coupon | null} */ (null));
   const [applyingCoupon, setApplyingCoupon] = useState(false);
@@ -113,7 +112,7 @@ export default function Cart() {
     }
   };
 
-  const shipping = subtotal > 999 || subtotal === 0 ? 0 : 49;
+  const shipping = subtotal >= 999 || subtotal === 0 ? 0 : 49;
   const discount = couponApplied
     ? (couponApplied.discount_type === 'percentage'
         ? Math.floor((subtotal * Number(couponApplied.discount_value)) / 100)
@@ -125,8 +124,51 @@ export default function Cart() {
   const remainingForFreeShipping = Math.max(0, freeShippingThreshold - subtotal);
   const shippingProgress = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
 
-  const moqViolations = items.filter(i => mode === 'wholesale' && i.bulk_min_qty && i.qty < i.bulk_min_qty);
-  const canCheckout = moqViolations.length === 0;
+  const moqViolations = items.filter(i => mode === 'wholesale' && Number(i.bulk_min_qty || 1) > 1 && i.qty < Number(i.bulk_min_qty));
+  const stockViolations = items.filter(i => typeof i.stock === 'number' && i.qty > i.stock);
+  const canCheckout = moqViolations.length === 0 && stockViolations.length === 0;
+
+  const hasEnteredCheckoutDetails = Boolean(
+    form.customer_name.trim() ||
+    form.phone.trim() ||
+    form.address.trim() ||
+    form.city.trim() ||
+    form.pincode.trim() ||
+    couponApplied
+  );
+
+  useEffect(() => {
+    if (items.length === 0 || placed || !hasEnteredCheckoutDetails) return;
+    const handleBeforeUnload = (/** @type {BeforeUnloadEvent} */ event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [items.length, placed, hasEnteredCheckoutDetails]);
+
+  const estimatedDeliveryWindow = (() => {
+    const startDays = mode === 'wholesale' ? 5 : 3;
+    const endDays = mode === 'wholesale' ? 7 : 5;
+    const now = Date.now();
+    const fmt = (/** @type {number} */ d) => new Date(now + d * 86400000).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+    });
+    return `${fmt(startDays)} – ${fmt(endDays)}`;
+  })();
+
+  const handleQtyUpdate = (/** @type {string | number} */ lineId, /** @type {number} */ nextQty) => {
+    try {
+      updateQty(lineId, nextQty);
+    } catch (err) {
+      toast({
+        title: 'Minimum order quantity',
+        description: err instanceof Error ? err.message : 'Quantity below minimum requirement.',
+        variant: 'destructive',
+      });
+    }
+  };
 
   const applyCoupon = async () => {
     if (!couponCode.trim()) {
@@ -161,20 +203,6 @@ export default function Cart() {
     setCouponError('');
   };
 
-  // Razorpay checkout script loader commented out — only Cash on Delivery is active
-  // const loadRazorpayScript = async () => {
-  //   if (/** @type {RazorpayCtor} */ (window).Razorpay) return true;
-  //
-  //   return new Promise((resolve, reject) => {
-  //     const script = document.createElement('script');
-  //     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-  //     script.async = true;
-  //     script.onload = () => resolve(true);
-  //     script.onerror = () => reject(new Error('Unable to load Razorpay payment gateway.'));
-  //     document.body.appendChild(script);
-  //   });
-  // };
-
   const placeOrder = (/** @type {import('react').FormEvent<HTMLFormElement>} */ e) => {
     e.preventDefault();
     setValidationErrors({});
@@ -206,79 +234,6 @@ export default function Cart() {
       saveShippingAddress();
       clearCart();
       setPlaced(true);
-
-      /* Razorpay Online Payment flow commented out
-      if (paymentMethod === 'cod') {
-        ...
-      } else {
-        const paymentConfig = await apiClient.payments.config();
-        if (!paymentConfig?.isConfigured || !paymentConfig.publishableKey) {
-          throw new Error('Razorpay is not configured yet.');
-        }
-
-        const paymentOrder = await apiClient.payments.createOrder({
-          amount: total,
-          currency: 'inr',
-          order_id: `order_${Date.now()}`,
-          metadata: {
-            customer_name: form.customer_name,
-            email: form.email,
-            phone: form.phone,
-            address: form.address,
-            city: form.city,
-            state: form.state,
-            pincode: form.pincode,
-            order_type: mode,
-          },
-        });
-
-        await loadRazorpayScript();
-
-        const options = {
-          key: paymentOrder.keyId || paymentConfig.publishableKey,
-          amount: Math.round(paymentOrder.amount * 100),
-          currency: paymentOrder.currency || 'INR',
-          name: 'Swipe',
-          description: `Order for ${items.length} item${items.length > 1 ? 's' : ''}`,
-          order_id: paymentOrder.orderId,
-          prefill: {
-            name: form.customer_name,
-            email: form.email,
-            contact: form.phone,
-          },
-          theme: {
-            color: '#C7A451',
-          },
-          modal: {
-            ondismiss: () => {
-              setPaymentError('Payment was cancelled.');
-              setCheckingOut(false);
-            },
-          },
-          handler: async (response) => {
-            await apiClient.entities.Order.create({
-              ...form,
-              items: items.map(i => ({ id: i.id, name: i.name, qty: i.qty, product_id: i.id, customization: i.customization || null })),
-              order_type: mode,
-              status: 'pending',
-              payment_method: 'razorpay',
-              payment_status: 'paid',
-              payment_id: response.razorpay_payment_id,
-              order_id: paymentOrder.orderId,
-              razorpay_signature: response.razorpay_signature,
-              coupon_code: couponApplied?.code || null,
-            });
-            saveShippingAddress();
-            clearCart();
-            setPlaced(true);
-          },
-        };
-
-        const RazorpayCtor = window.Razorpay;
-        const rzp = new RazorpayCtor(options);
-        rzp.open();
-      }
-      */
     } catch (error) {
       setOrderConfirmationOpen(false);
       setPaymentError(error instanceof Error ? error.message : 'Unable to place order.');
@@ -290,7 +245,7 @@ export default function Cart() {
   if (placed) {
     return (
       <div className="max-w-xl mx-auto px-4 py-24 text-center space-y-6">
-        <PageMeta title="Order Placed" description="Thank you for your order with Swipe Stationery." />
+        <PageMeta title="Order Placed" description="Thank you for your order with Swipe4Gift Stationery." />
         <div className="w-20 h-20 rounded-full bg-accent-soft border border-accent/40 flex items-center justify-center mx-auto shadow-glow">
           <CheckCircle2 className="w-10 h-10 text-accent" />
         </div>
@@ -332,16 +287,25 @@ export default function Cart() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-20">
-      <PageMeta title="Cart & Checkout" description="Review items and complete your order with Swipe." />
+      <PageMeta title="Cart & Checkout" description="Review items and complete your order with Swipe4Gift." />
 
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10 pb-6 border-b border-border/60">
         <div>
           <span className="text-xs font-semibold uppercase tracking-[0.25em] text-accent">Review Bag</span>
           <h1 className="font-serif-display text-4xl sm:text-5xl font-bold tracking-tight text-foreground">Shopping Bag</h1>
         </div>
-        <Link to="/shop" className="text-xs font-semibold uppercase tracking-wider text-accent hover:underline">
-          ← Continue Browsing Catalog
-        </Link>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => setClearBagDialogOpen(true)}
+            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-destructive transition-colors"
+          >
+            Clear Bag
+          </button>
+          <Link to="/shop" className="text-xs font-semibold uppercase tracking-wider text-accent hover:underline">
+            ← Continue Browsing Catalog
+          </Link>
+        </div>
       </div>
 
       {/* Free Shipping Progress Bar */}
@@ -352,11 +316,11 @@ export default function Cart() {
           </div>
           {remainingForFreeShipping > 0 ? (
             <p className="text-sm font-light">
-              Add <span className="font-bold text-foreground">₹{remainingForFreeShipping.toLocaleString('en-IN')}</span> more for <span className="font-bold text-accent">Complimentary Express Shipping</span>
+              Add <span className="font-bold text-foreground">₹{remainingForFreeShipping.toLocaleString('en-IN')}</span> more for <span className="font-bold text-accent">free standard shipping</span>
             </p>
           ) : (
             <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4" /> Unlocked Complimentary Express Shipping!
+              <Sparkles className="w-4 h-4" /> Free standard shipping unlocked!
             </p>
           )}
         </div>
@@ -378,23 +342,32 @@ export default function Cart() {
             
             {items.map((item) => {
               const price = itemPrice(item);
-              const isMoqViolated = mode === 'wholesale' && item.bulk_min_qty && item.qty < item.bulk_min_qty;
+              const itemMoq = mode === 'wholesale' ? Math.max(1, Number(item.bulk_min_qty) || 1) : 1;
+              const isMoqViolated = mode === 'wholesale' && itemMoq > 1 && item.qty < itemMoq;
+              const hasKnownStock = typeof item.stock === 'number';
+              const isStockViolated = hasKnownStock && item.qty > item.stock;
               return (
-                <div key={item.id} className="bg-card border border-border/80 rounded-3xl p-5 flex gap-5 shadow-soft hover:shadow-card transition-all">
+                <div key={item.lineId ?? item.id} className="bg-card border border-border/80 rounded-3xl p-4 sm:p-5 flex gap-4 sm:gap-5 shadow-soft hover:shadow-card transition-all">
                   <div className="w-24 h-28 rounded-2xl overflow-hidden bg-secondary shrink-0 border border-border/60">
                     <Image src={item.image_url} alt={item.name} className="w-full h-full object-cover" fittingType="fill" />
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-[10px] uppercase font-bold tracking-widest text-accent">{item.category}</p>
                         <h3 className="font-serif-display text-lg font-bold text-foreground truncate">{item.name}</h3>
+                        <p className="text-[11px] text-muted-foreground">
+                          ₹{price.toLocaleString('en-IN')} / unit
+                          {mode === 'wholesale' && itemMoq > 1 ? ` · MOQ ${itemMoq} units` : ''}
+                          {hasKnownStock ? ` · ${item.stock > 0 ? `${item.stock} in stock` : 'Out of stock'}` : ''}
+                        </p>
                       </div>
                       <button
+                        type="button"
                         onClick={() => removeItem(item.lineId ?? item.id)}
-                        className="text-muted-foreground hover:text-destructive p-1 transition-colors"
-                        aria-label="Remove item"
+                        className="text-muted-foreground hover:text-destructive min-w-[44px] min-h-[44px] -m-2 flex items-center justify-center rounded-full transition-colors"
+                        aria-label={`Remove ${item.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -409,19 +382,23 @@ export default function Cart() {
                     <div className="flex items-center justify-between pt-2">
                       <div className="flex items-center border border-border/80 rounded-full bg-secondary p-1">
                         <button
-                          onClick={() => updateQty(item.lineId ?? item.id, Math.max(1, item.qty - 1))}
-                          className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-card transition-colors"
-                          aria-label="Decrease"
+                          type="button"
+                          onClick={() => handleQtyUpdate(item.lineId ?? item.id, Math.max(itemMoq, item.qty - 1))}
+                          disabled={item.qty <= itemMoq}
+                          className="w-11 h-11 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-card transition-colors disabled:opacity-40"
+                          aria-label={`Decrease quantity for ${item.name}`}
                         >
-                          <Minus className="w-3.5 h-3.5" />
+                          <Minus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </button>
-                        <span className="w-8 text-center text-xs font-bold">{item.qty}</span>
+                        <span className="w-9 text-center text-xs font-bold">{item.qty}</span>
                         <button
-                          onClick={() => updateQty(item.lineId ?? item.id, item.qty + 1)}
-                          className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-card transition-colors"
-                          aria-label="Increase"
+                          type="button"
+                          onClick={() => handleQtyUpdate(item.lineId ?? item.id, item.qty + 1)}
+                          disabled={hasKnownStock && item.qty >= item.stock}
+                          className="w-11 h-11 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-card transition-colors disabled:opacity-40"
+                          aria-label={`Increase quantity for ${item.name}`}
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </button>
                       </div>
 
@@ -430,10 +407,36 @@ export default function Cart() {
                       </p>
                     </div>
 
+                    {isStockViolated && (
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <p className="text-xs font-semibold text-destructive">
+                          Only {item.stock} unit{item.stock === 1 ? '' : 's'} currently available in stock.
+                        </p>
+                        {item.stock > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleQtyUpdate(item.lineId ?? item.id, item.stock)}
+                            className="text-[11px] font-semibold text-accent hover:underline"
+                          >
+                            Set to {item.stock}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {isMoqViolated && (
-                      <p className="text-xs font-semibold text-destructive pt-1">
-                        Minimum wholesale quantity required: {item.bulk_min_qty} units
-                      </p>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <p className="text-xs font-semibold text-destructive">
+                          Minimum wholesale quantity required: {itemMoq} units
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleQtyUpdate(item.lineId ?? item.id, itemMoq)}
+                          className="text-[11px] font-semibold text-accent hover:underline"
+                        >
+                          Set to {itemMoq}
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -521,7 +524,7 @@ export default function Cart() {
               {validationErrors.address && <p className="text-[11px] text-destructive mt-1">{validationErrors.address}</p>}
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label className="text-xs font-semibold text-muted-foreground mb-1 block">City *</label>
                 <input
@@ -572,39 +575,17 @@ export default function Cart() {
               </label>
             )}
 
-            {/* Payment Method Tabs */}
+            {/* Payment Method */}
             <div className="space-y-3 pt-4 border-t border-border/60">
               <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Payment Method</p>
               <div className="grid grid-cols-1 gap-3">
-                {/* Razorpay Online Payment Option commented out — Cash on Delivery only
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('online')}
-                  className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all ${
-                    paymentMethod === 'online'
-                      ? 'border-accent bg-accent-soft/40 shadow-soft'
-                      : 'border-border/80 bg-secondary/50'
-                  }`}
-                >
-                  <CreditCard className="w-5 h-5 text-accent shrink-0" />
-                  <div>
-                    <p className="text-xs font-bold text-foreground">Razorpay Online</p>
-                    <p className="text-[10px] text-muted-foreground">UPI, Cards, NetBanking</p>
-                  </div>
-                </button>
-                */}
-
-                <div
-                  className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all ${
-                    paymentMethod === 'cod'
-                      ? 'border-accent bg-accent-soft/40 shadow-soft'
-                      : 'border-border/80 bg-secondary/50'
-                  }`}
-                >
+                <div className="p-4 rounded-2xl border border-accent bg-accent-soft/40 shadow-soft text-left flex items-center gap-3">
                   <Banknote className="w-5 h-5 text-accent shrink-0" />
                   <div>
-                    <p className="text-xs font-bold text-foreground">Cash on Delivery</p>
-                    <p className="text-[10px] text-muted-foreground">Pay upon arrival (or via WhatsApp confirmation)</p>
+                    <p className="text-xs font-bold text-foreground">Cash on Delivery (Only Available Method)</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Pay in cash or UPI upon delivery. Online prepaid checkout is currently unavailable.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -628,7 +609,7 @@ export default function Cart() {
         </div>
 
         {/* Order Summary Sidebar */}
-        <div className="lg:col-span-5 space-y-6 sticky top-28">
+        <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-28">
           <div className="bg-card border border-border/80 rounded-3xl p-6 sm:p-8 space-y-6 shadow-lift">
             <h2 className="font-serif-display text-2xl font-bold tracking-tight">Order Summary</h2>
 
@@ -672,26 +653,34 @@ export default function Cart() {
               </div>
 
               {discount > 0 && (
-                <div className="flex justify-between text-accent font-semibold">
-                  <span>Coupon Savings</span>
+                <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                  <span>Coupon Savings ({couponApplied?.code})</span>
                   <span>-₹{discount.toLocaleString('en-IN')}</span>
                 </div>
               )}
 
               <div className="flex justify-between text-muted-foreground">
-                <span>Express Shipping</span>
+                <span>Standard Shipping</span>
                 <span className="font-semibold text-foreground">{shipping === 0 ? 'FREE' : `₹${shipping}`}</span>
               </div>
 
+              <div className="flex items-center justify-between text-muted-foreground pt-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <CalendarClock className="w-3.5 h-3.5 text-accent" />
+                  Estimated Delivery
+                </span>
+                <span className="font-semibold text-foreground">{estimatedDeliveryWindow}</span>
+              </div>
+
               <div className="flex justify-between text-base font-bold text-foreground pt-4 border-t border-border/60">
-                <span>Total Amount</span>
+                <span>Final Total</span>
                 <span className="font-serif-display text-2xl text-accent">₹{total.toLocaleString('en-IN')}</span>
               </div>
             </div>
 
             <div className="text-[11px] text-muted-foreground space-y-1 text-center font-light pt-2">
               <p>Includes all applicable GST taxes.</p>
-              <p>256-bit encrypted SSL checkout.</p>
+              <p>Payment limitation: Cash on Delivery only at checkout.</p>
             </div>
           </div>
         </div>
@@ -700,11 +689,25 @@ export default function Cart() {
         open={orderConfirmationOpen}
         onOpenChange={setOrderConfirmationOpen}
         title="Place this order?"
-        description={`Confirm your order of ₹${total.toLocaleString('en-IN')} with Cash on Delivery. Check your delivery details before proceeding.`}
+        description={`Confirm your order of ₹${total.toLocaleString('en-IN')} with Cash on Delivery (Estimated delivery: ${estimatedDeliveryWindow}).`}
         confirmLabel="Confirm order"
         cancelLabel="Review details"
         loading={checkingOut}
         onConfirm={confirmPlaceOrder}
+      />
+      <ConfirmDialog
+        open={clearBagDialogOpen}
+        onOpenChange={setClearBagDialogOpen}
+        title="Abandon cart & clear bag?"
+        description="Are you sure you want to remove all items and any entered checkout progress from your shopping bag?"
+        confirmLabel="Clear bag"
+        cancelLabel="Keep items"
+        variant="destructive"
+        onConfirm={() => {
+          clearCart();
+          setCouponApplied(null);
+          setClearBagDialogOpen(false);
+        }}
       />
     </div>
   );

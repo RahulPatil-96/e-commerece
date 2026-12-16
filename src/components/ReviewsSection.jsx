@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
-import { Star, ThumbsUp, Trash2, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Star, ThumbsUp, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import { useAuth } from '@/lib/AuthContext';
+import { isAdminRole } from '@/lib/roles';
 import { useToast } from '@/components/ui/use-toast';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 /**
  * @typedef {Object} Review
@@ -36,17 +38,21 @@ export default function ReviewsSection({ productId }) {
   const [reviews, setReviews] = useState(/** @type {Review[]} */ ([]));
   const [stats, setStats] = useState(/** @type {ReviewStats | null} */ (null));
   const [loading, setLoading] = useState(true);
+  const [reviewsError, setReviewsError] = useState('');
   const [sort, setSort] = useState('recent');
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({ rating: 5, title: '', review_text: '' });
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [reviewToDelete, setReviewToDelete] = useState(/** @type {string | number | null} */ (null));
+  const [deletingReview, setDeletingReview] = useState(false);
   const { user, isAuthenticated } = useAuth();
   const { toast } = useToast();
 
-  useEffect(() => {
+  const loadReviews = useCallback(() => {
     if (!productId) return;
     setLoading(true);
+    setReviewsError('');
     Promise.all([
       apiClient.entities.Review.list(productId, sort),
       apiClient.entities.Review.stats(productId),
@@ -55,12 +61,17 @@ export default function ReviewsSection({ productId }) {
         setReviews(Array.isArray(reviewData) ? reviewData : []);
         setStats(statsData || null);
       })
-      .catch(() => {
+      .catch((err) => {
         setReviews([]);
         setStats(null);
+        setReviewsError(err instanceof Error ? err.message : 'Unable to load customer reviews.');
       })
       .finally(() => setLoading(false));
   }, [productId, sort]);
+
+  useEffect(() => {
+    loadReviews();
+  }, [loadReviews]);
 
   const handleSubmitReview = async (/** @type {React.FormEvent<HTMLFormElement>} */ e) => {
     e.preventDefault();
@@ -86,17 +97,22 @@ export default function ReviewsSection({ productId }) {
     }
   };
 
-  const handleDeleteReview = async (/** @type {string | number} */ reviewId) => {
+  const handleDeleteReview = async () => {
+    if (!reviewToDelete) return;
+    setDeletingReview(true);
     try {
-      await apiClient.entities.Review.delete(reviewId);
+      await apiClient.entities.Review.delete(reviewToDelete);
       apiClient.entities.Review.stats(productId).then(setStats).catch(() => {});
-      setReviews(prev => prev.filter(r => r.id !== reviewId));
+      setReviews(prev => prev.filter(r => r.id !== reviewToDelete));
+      setReviewToDelete(null);
       toast({ title: 'Review deleted' });
     } catch (error) {
       toast({
         title: 'Failed to delete review',
         description: error instanceof Error ? error.message : 'Unknown error',
       });
+    } finally {
+      setDeletingReview(false);
     }
   };
 
@@ -128,12 +144,14 @@ export default function ReviewsSection({ productId }) {
     /** @type {(rating: number) => void} */ onChange = () => {}
   ) => {
     return (
-      <div className="flex gap-0.5">
+      <div className="flex gap-0.5" aria-label={interactive ? 'Select star rating' : `Rated ${rating} out of 5 stars`}>
         {[1, 2, 3, 4, 5].map(star => (
           <button
             key={star}
-            type={interactive ? 'button' : undefined}
+            type={interactive ? 'button' : 'button'}
             disabled={!interactive}
+            aria-label={interactive ? `Rate ${star} out of 5 stars` : undefined}
+            aria-hidden={!interactive || undefined}
             onClick={() => interactive && onChange(star)}
             className={`w-4 h-4 ${interactive ? 'cursor-pointer hover:scale-110' : ''} transition-transform ${
               star <= rating ? 'fill-accent text-accent' : 'text-muted-foreground/30'
@@ -221,6 +239,18 @@ export default function ReviewsSection({ productId }) {
             <div key={i} className="h-28 bg-secondary animate-pulse rounded-sm" />
           ))}
         </div>
+      ) : reviewsError ? (
+        <div className="text-center py-10 space-y-3 border border-destructive/30 bg-destructive/5 rounded-sm">
+          <AlertCircle className="w-6 h-6 text-destructive mx-auto" />
+          <p className="text-sm text-destructive font-medium">{reviewsError}</p>
+          <button
+            type="button"
+            onClick={loadReviews}
+            className="px-5 py-2 rounded-full bg-primary text-primary-foreground text-xs font-semibold hover:bg-accent transition-colors"
+          >
+            Retry Loading Reviews
+          </button>
+        </div>
       ) : reviews.length === 0 ? (
         <div className="text-center py-12">
           <p className="text-muted-foreground">No reviews yet. Be the first to review this product!</p>
@@ -252,18 +282,22 @@ export default function ReviewsSection({ productId }) {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
+                    type="button"
                     onClick={() => handleMarkHelpful(review.id)}
-                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-accent transition-colors"
+                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-accent transition-colors min-h-[36px] px-1"
                     title="Mark as helpful"
+                    aria-label={`Mark review helpful (${review.helpful_count || 0})`}
                   >
                     <ThumbsUp className="w-3.5 h-3.5" />
                     <span>{review.helpful_count || 0}</span>
                   </button>
-                  {user && (user.id === review.user_id || user.role === 'admin') && (
+                  {user && (user.id === review.user_id || isAdminRole(user.role)) && (
                     <button
-                      onClick={() => handleDeleteReview(review.id)}
-                      className="text-muted-foreground hover:text-destructive transition-colors"
+                      type="button"
+                      onClick={() => setReviewToDelete(review.id)}
+                      className="text-muted-foreground hover:text-destructive transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center"
                       title="Delete review"
+                      aria-label="Delete review"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -274,6 +308,19 @@ export default function ReviewsSection({ productId }) {
           ))}
         </div>
       )}
+      <ConfirmDialog
+        open={reviewToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setReviewToDelete(null);
+        }}
+        title="Delete review?"
+        description="This review will be permanently removed."
+        confirmLabel="Delete review"
+        cancelLabel="Keep review"
+        variant="destructive"
+        loading={deletingReview}
+        onConfirm={handleDeleteReview}
+      />
     </div>
   );
 }

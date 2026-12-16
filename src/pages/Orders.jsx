@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, Clock, CheckCircle2, XCircle, Calendar, ArrowRight, Truck } from 'lucide-react';
+import { Package, Clock, CheckCircle2, XCircle, Calendar, ArrowRight, Truck, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
+import { useToast } from '@/components/ui/use-toast';
 import PageMeta from '@/components/PageMeta';
 import ReorderButton from '@/components/ReorderButton';
 import { Image } from '@/components/ui/image';
 import Reveal from '@/components/Reveal';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 /**
  * @typedef {{
@@ -31,12 +33,16 @@ import Reveal from '@/components/Reveal';
  */
 
 export default function Orders() {
+  const { toast } = useToast();
   const [orders, setOrders] = useState(/** @type {OrderItem[]} */ ([]));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [cancelTarget, setCancelTarget] = useState(/** @type {OrderItem | null} */ (null));
+  const [cancelling, setCancelling] = useState(false);
 
-  useEffect(() => {
+  const loadOrders = useCallback(() => {
     setLoading(true);
+    setError('');
     apiClient.entities.Order.list()
       .then((data) => {
         setOrders(Array.isArray(data) ? data : []);
@@ -46,6 +52,29 @@ export default function Orders() {
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders]);
+
+  const confirmCancelOrder = async () => {
+    if (!cancelTarget) return;
+    setCancelling(true);
+    try {
+      await apiClient.entities.Order.update(cancelTarget.id, { status: 'cancelled' });
+      toast({ title: `Order #${cancelTarget.id} cancelled`, description: 'Your order has been cancelled.' });
+      setCancelTarget(null);
+      loadOrders();
+    } catch (err) {
+      toast({
+        title: 'Could not cancel order',
+        description: err instanceof Error ? err.message : 'Try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const getStatusBadge = (status = 'pending') => {
     switch (status.toLowerCase()) {
@@ -83,6 +112,28 @@ export default function Orders() {
     }
   };
 
+  const getPaymentBadge = (paymentStatus = 'pending') => {
+    if (paymentStatus === 'paid') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20">
+          Payment Accepted
+        </span>
+      );
+    }
+    if (paymentStatus === 'refunded') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20">
+          Payment Refunded
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border bg-secondary text-muted-foreground border-border/60">
+        Cash on Delivery
+      </span>
+    );
+  };
+
   const formatDate = (/** @type {string | undefined} */ dateStr) => {
     if (!dateStr) return '';
     try {
@@ -114,10 +165,15 @@ export default function Orders() {
   if (error) {
     return (
       <div className="max-w-lg mx-auto px-4 py-24 text-center space-y-4">
+        <PageMeta title="My Orders" description="View your stationery order history from Swipe4Gift." />
         <p className="font-serif-display text-2xl font-bold">Unable to Load Orders</p>
         <p className="text-muted-foreground text-xs">{error}</p>
-        <button onClick={() => window.location.reload()} className="bg-primary text-primary-foreground px-6 py-2 rounded-full text-xs font-semibold">
-          Try Again
+        <button
+          type="button"
+          onClick={loadOrders}
+          className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-6 py-2.5 rounded-full text-xs font-semibold"
+        >
+          <RefreshCw className="w-3.5 h-3.5" /> Try Again
         </button>
       </div>
     );
@@ -126,7 +182,7 @@ export default function Orders() {
   if (orders.length === 0) {
     return (
       <div className="max-w-lg mx-auto px-4 py-24 text-center space-y-6">
-        <PageMeta title="My Orders" description="View your stationery order history from Swipe." />
+        <PageMeta title="My Orders" description="View your stationery order history from Swipe4Gift." />
         <div className="w-20 h-20 rounded-full bg-secondary border border-border/80 flex items-center justify-center mx-auto shadow-soft">
           <Package className="w-10 h-10 text-muted-foreground/40" />
         </div>
@@ -144,7 +200,7 @@ export default function Orders() {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-20 space-y-10">
-      <PageMeta title="Order History & Fulfillment" description="View tracking details and reorder Swipe stationery products." />
+      <PageMeta title="Order History & Fulfillment" description="View tracking details and reorder Swipe4Gift stationery products." />
 
       <div className="flex items-center justify-between pb-6 border-b border-border/60">
         <div>
@@ -157,87 +213,104 @@ export default function Orders() {
       </div>
 
       <div className="space-y-6">
-        {orders.map((order, idx) => (
-          <Reveal key={order.id} delay={idx * 60}>
-            <div className="bg-card border border-border/80 rounded-3xl p-6 sm:p-8 shadow-soft hover:shadow-card transition-all duration-300 space-y-6">
-              
-              {/* Order Top Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="font-serif-display text-xl font-bold text-foreground">Order #{order.id}</span>
-                    {getStatusBadge(order.status)}
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border ${
-                        order.payment_status === 'paid'
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                          : 'bg-secondary text-muted-foreground border-border/60'
-                      }`}
-                    >
-                      {order.payment_status === 'paid' ? 'Payment Accepted' : 'Cash on Delivery'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground flex items-center gap-2">
-                    <Calendar className="w-3.5 h-3.5 text-accent" /> {formatDate(order.created_date || order.created_at)}
-                  </p>
-                </div>
+        {orders.map((order, idx) => {
+          const canCancel = ['pending', 'processing'].includes((order.status || '').toLowerCase());
+          return (
+            <Reveal key={order.id} delay={idx * 60}>
+              <div className="bg-card border border-border/80 rounded-3xl p-6 sm:p-8 shadow-soft hover:shadow-card transition-all duration-300 space-y-6">
 
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
-                    <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Total Amount</p>
-                    <p className="font-serif-display text-2xl font-bold text-accent">₹{(order.total || 0).toLocaleString('en-IN')}</p>
-                  </div>
-                  <ReorderButton order={order} />
-                </div>
-              </div>
-
-              {/* Items Timeline Grid */}
-              <div className="space-y-3">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Items ({order.items?.length || 0})</p>
-                <div className="grid gap-3">
-                  {order.items?.map((item, i) => (
-                    <div key={i} className="flex items-center gap-4 p-3 rounded-2xl bg-secondary/40 border border-border/40">
-                      {item.image_url ? (
-                        <div className="w-14 h-16 rounded-xl overflow-hidden bg-secondary shrink-0 border border-border/60">
-                          <Image src={item.image_url} alt={item.name} className="w-full h-full object-cover" fittingType="fill" />
-                        </div>
-                      ) : (
-                        <div className="w-14 h-16 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
-                          <Package className="w-6 h-6" />
-                        </div>
-                      )}
-
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-bold text-foreground truncate">{item.name}</p>
-                        {item.customization?.name && (
-                          <p className="text-[11px] font-medium text-accent italic">Personalization: "{item.customization.name}"</p>
-                        )}
-                        <p className="text-xs text-muted-foreground mt-0.5">Quantity: {item.qty} × ₹{(item.price || 0).toLocaleString('en-IN')}</p>
-                      </div>
-
-                      <p className="font-serif-display text-sm font-bold text-foreground">
-                        ₹{((item.price || 0) * item.qty).toLocaleString('en-IN')}
-                      </p>
+                {/* Order Top Bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-serif-display text-xl font-bold text-foreground">Order #{order.id}</span>
+                      {getStatusBadge(order.status)}
+                      {getPaymentBadge(order.payment_status)}
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Tracking & Delivery Footer */}
-              {order.tracking_number && (
-                <div className="p-4 rounded-2xl bg-accent-soft/40 border border-accent/30 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-accent" />
-                    <span className="font-semibold text-foreground">Tracking Code: {order.tracking_number}</span>
+                    <p className="text-xs text-muted-foreground flex items-center gap-2">
+                      <Calendar className="w-3.5 h-3.5 text-accent" /> {formatDate(order.created_date || order.created_at)}
+                    </p>
                   </div>
-                  <span className="text-accent font-bold">Express Shipping</span>
-                </div>
-              )}
 
-            </div>
-          </Reveal>
-        ))}
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <div className="text-right">
+                      <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Total Amount</p>
+                      <p className="font-serif-display text-2xl font-bold text-accent">₹{(order.total || 0).toLocaleString('en-IN')}</p>
+                    </div>
+                    <ReorderButton items={order.items} orderType={order.order_type} />
+                    {canCancel && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(order)}
+                        className="px-4 py-2 rounded-full border border-destructive/40 text-destructive hover:bg-destructive/10 text-xs font-semibold transition-colors"
+                      >
+                        Cancel Order
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Items Timeline Grid */}
+                <div className="space-y-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Items ({order.items?.length || 0})</p>
+                  <div className="grid gap-3">
+                    {order.items?.map((item, i) => (
+                      <div key={i} className="flex items-center gap-4 p-3 rounded-2xl bg-secondary/40 border border-border/40">
+                        {item.image_url ? (
+                          <div className="w-14 h-16 rounded-xl overflow-hidden bg-secondary shrink-0 border border-border/60">
+                            <Image src={item.image_url} alt={item.name} className="w-full h-full object-cover" fittingType="fill" />
+                          </div>
+                        ) : (
+                          <div className="w-14 h-16 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
+                            <Package className="w-6 h-6" />
+                          </div>
+                        )}
+
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-foreground truncate">{item.name}</p>
+                          {item.customization?.name && (
+                            <p className="text-[11px] font-medium text-accent italic">Personalization: "{item.customization.name}"</p>
+                          )}
+                          <p className="text-xs text-muted-foreground mt-0.5">Quantity: {item.qty} × ₹{(item.price || 0).toLocaleString('en-IN')}</p>
+                        </div>
+
+                        <p className="font-serif-display text-sm font-bold text-foreground">
+                          ₹{((item.price || 0) * item.qty).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Tracking & Delivery Footer */}
+                {order.tracking_number && (
+                  <div className="p-4 rounded-2xl bg-accent-soft/40 border border-accent/30 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <Truck className="w-4 h-4 text-accent" />
+                      <span className="font-semibold text-foreground">Tracking Code: {order.tracking_number}</span>
+                    </div>
+                    <span className="text-accent font-bold">Shipment tracking</span>
+                  </div>
+                )}
+
+              </div>
+            </Reveal>
+          );
+        })}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null);
+        }}
+        title={`Cancel Order #${cancelTarget?.id}?`}
+        description="Are you sure you want to cancel this order? This action cannot be undone."
+        confirmLabel="Cancel Order"
+        destructive
+        loading={cancelling}
+        onConfirm={confirmCancelOrder}
+      />
     </div>
   );
 }

@@ -1,9 +1,23 @@
 import express from 'express';
+import { z } from 'zod';
 import { query, pool } from '../db.js';
-import { authenticateToken, requireAuth, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken, requireAuth, isAdminRole } from '../middleware/auth.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
+
+const createReviewSchema = z.object({
+  product_id: z.coerce.number().int().positive(),
+  rating: z.coerce.number().int().min(1).max(5),
+  title: z.string().trim().max(255).nullable().optional(),
+  review_text: z.string().trim().max(2000).nullable().optional(),
+});
+
+const updateReviewSchema = z.object({
+  rating: z.coerce.number().int().min(1).max(5).optional(),
+  title: z.string().trim().max(255).nullable().optional(),
+  review_text: z.string().trim().max(2000).nullable().optional(),
+});
 
 function formatReview(row) {
   if (!row) return null;
@@ -74,16 +88,7 @@ router.get('/:id', async (req, res) => {
 // POST /api/reviews — Create review (authenticated users only)
 router.post('/', authenticateToken, requireAuth, async (req, res) => {
   try {
-    const { product_id, rating, title, review_text } = req.body;
-
-    // Validation
-    if (!product_id || !rating) {
-      return res.status(400).json({ message: 'product_id and rating are required' });
-    }
-
-    if (rating < 1 || rating > 5 || !Number.isInteger(Number(rating))) {
-      return res.status(400).json({ message: 'Rating must be an integer between 1 and 5' });
-    }
+    const { product_id, rating, title, review_text } = createReviewSchema.parse(req.body);
 
     // Check if user already reviewed this product
     const existing = await query(
@@ -115,6 +120,9 @@ router.post('/', authenticateToken, requireAuth, async (req, res) => {
     return res.status(201).json(formatReview(result.rows[0]));
   } catch (error) {
     logger.error('Create review error:', { error: error.message });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid review input' });
+    }
     res.status(500).json({ message: 'Failed to create review' });
   }
 });
@@ -122,7 +130,7 @@ router.post('/', authenticateToken, requireAuth, async (req, res) => {
 // PUT /api/reviews/:id — Update review (only owner or admin)
 router.put('/:id', authenticateToken, requireAuth, async (req, res) => {
   try {
-    const { rating, title, review_text } = req.body;
+    const { rating, title, review_text } = updateReviewSchema.parse(req.body);
 
     // Get existing review
     const existing = await query('SELECT * FROM reviews WHERE id = $1', [req.params.id]);
@@ -131,8 +139,8 @@ router.put('/:id', authenticateToken, requireAuth, async (req, res) => {
     }
 
     const review = existing.rows[0];
-    // Only owner or admin can update
-    if (review.user_id !== req.user.id && req.user.role !== 'admin') {
+    // Only owner or admin/super_admin can update
+    if (review.user_id !== req.user.id && !isAdminRole(req.user.role)) {
       return res.status(403).json({ message: 'Not authorized' });
     }
 
@@ -149,6 +157,9 @@ router.put('/:id', authenticateToken, requireAuth, async (req, res) => {
     return res.json(formatReview(result.rows[0]));
   } catch (error) {
     logger.error('Update review error:', { error: error.message });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid review update' });
+    }
     res.status(500).json({ message: 'Failed to update review' });
   }
 });
@@ -162,7 +173,7 @@ router.delete('/:id', authenticateToken, requireAuth, async (req, res) => {
     }
 
     const review = existing.rows[0];
-    if (review.user_id !== req.user.id && req.user.role !== 'admin') {
+    if (review.user_id !== req.user.id && !isAdminRole(req.user.role)) {
       return res.status(403).json({ message: 'Not authorized' });
     }
 

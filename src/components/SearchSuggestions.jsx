@@ -1,8 +1,10 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Search, Loader2, Sparkles, Command, ArrowRight } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
+import { useCart } from '@/lib/cartContext';
 
 export default function SearchSuggestions({ onSelect = () => {} }) {
+  const { mode, canSwitchMode } = useCart();
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -18,7 +20,9 @@ export default function SearchSuggestions({ onSelect = () => {} }) {
 
     setLoading(true);
     try {
-      const results = await apiClient.entities.Product.filter({ search: searchTerm }, '-created_date', 20);
+      const filterParams = { search: searchTerm };
+      if (canSwitchMode) filterParams.audience = mode;
+      const results = await apiClient.entities.Product.filter(filterParams, '-created_date', 20);
       const unique = Array.isArray(results) ? results : [];
       
       const deduped = Array.from(
@@ -31,7 +35,7 @@ export default function SearchSuggestions({ onSelect = () => {} }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canSwitchMode, mode]);
 
   // Cmd/Ctrl + K shortcut to focus search
   useEffect(() => {
@@ -47,7 +51,7 @@ export default function SearchSuggestions({ onSelect = () => {} }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [canSwitchMode, mode]);
 
   const handleInputChange = (e) => {
     const value = e.target.value;
@@ -150,7 +154,9 @@ export default function SearchSuggestions({ onSelect = () => {} }) {
                         </div>
                       </div>
                       <div className="flex items-center gap-3 shrink-0 ml-3">
-                        <span className="text-sm font-semibold text-foreground">₹{(product.price || 0).toLocaleString('en-IN')}</span>
+                        <span className="text-sm font-semibold text-foreground">
+                          ₹{((mode === 'wholesale' ? (product.wholesale_price ?? product.price) : product.price) || 0).toLocaleString('en-IN')}
+                        </span>
                         <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-accent group-hover:translate-x-1 transition-all" />
                       </div>
                     </button>

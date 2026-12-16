@@ -174,6 +174,55 @@ export const PRODUCTS = [
   },
 ];
 
+// ---- Home Hero Slideshow Banners ----
+export const HOME_BANNERS = [
+  {
+    id: 'banner-1',
+    badge: 'Pune Studio · Flagship Edition',
+    subtitle: 'Archival Notebooks & Fine Instruments',
+    title: 'Stationery built for daily work and lasting teams.',
+    description: 'Lay-flat 120 GSM Swedish paper, weighted brass pens, and custom-debossed gift kits crafted in small batches.',
+    ctaLabel: 'Explore Collection',
+    ctaLink: '/shop',
+    secondaryCtaLabel: 'Build Custom Gift',
+    secondaryCtaLink: '/gift-builder',
+    mediaType: 'image',
+    mediaUrl: 'https://images.unsplash.com/photo-1544816155-12df9643f363?w=1600&q=85',
+    audience: 'all',
+    active: true,
+  },
+  {
+    id: 'banner-2',
+    badge: 'Bespoke Gifting Studio',
+    subtitle: 'Handcrafted Executive Gift Sets',
+    title: 'Curate memorable unboxing moments.',
+    description: 'Pair monogrammed journals, solid walnut desk trays, and personalized greeting cards in rigid magnetic boxes.',
+    ctaLabel: 'Open Gift Builder',
+    ctaLink: '/gift-builder',
+    secondaryCtaLabel: 'Shop Bestsellers',
+    secondaryCtaLink: '/shop',
+    mediaType: 'image',
+    mediaUrl: 'https://images.unsplash.com/photo-1513151233558-d860c5398176?w=1600&q=85',
+    audience: 'all',
+    active: true,
+  },
+  {
+    id: 'banner-3',
+    badge: 'Precision Craft · Volume Ready',
+    subtitle: 'Foil Stamping & Custom Debossing',
+    title: 'Elevate your workspace & team onboarding.',
+    description: 'Pan-India multi-desk fulfillment, physical prototype proofs, and archival quality trusted by 500+ organizations.',
+    ctaLabel: 'Browse Catalog',
+    ctaLink: '/shop',
+    secondaryCtaLabel: 'Corporate Solutions',
+    secondaryCtaLink: '/b2b',
+    mediaType: 'image',
+    mediaUrl: 'https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?w=1600&q=85',
+    audience: 'all',
+    active: true,
+  },
+];
+
 // ---- Home Page Data ----
 export const HOME_COLLECTIONS = [
   { name: 'Notebooks & Journals', desc: 'Premium paper, lay-flat bindings', img: 'https://images.unsplash.com/photo-1531346878377-a5be20888e57?w=600&q=80', path: '/shop?category=Notebooks', span: 'lg:col-span-2 lg:row-span-2' },
@@ -267,7 +316,7 @@ export const ADMIN_USER = {
   id: 1,
   email: 'admin@swipe.com',
   password_hash: '$2a$10$LgnOMd6X.KyWTmXx/2/seOaUuy5xqjz/b1pAO7c552LZpQe2wNlEC', // 'admin123'
-  role: 'admin',
+  role: 'super_admin',
   is_verified: true,
   created_at: new Date().toISOString(),
 };
@@ -392,6 +441,13 @@ export async function seedDatabase() {
       );
     }
 
+    // Seed Hero Banners only if missing so admin-managed slides are preserved
+    await query(
+      `INSERT INTO site_content (key, value) VALUES ('home_banners', $1)
+       ON CONFLICT (key) DO NOTHING`,
+      [JSON.stringify(HOME_BANNERS)]
+    );
+
     // Keep administrator-managed customization rules when present; the schema
     // and API fallback both use these defaults for a new database.
     await query(
@@ -400,12 +456,12 @@ export async function seedDatabase() {
       [JSON.stringify(DEFAULT_CUSTOMIZATION_RULES)]
     );
 
-    // Seed Admin User
+    // Seed Primary Super Admin User (admin@swipe.com / admin123)
     const adminPasswordHash = await bcrypt.hash('admin123', 10);
     const adminEmail = 'admin@swipe.com';
     const existingAdmin = await query(
       `UPDATE users
-       SET password_hash = $1, role = 'admin', is_verified = true, updated_at = CURRENT_TIMESTAMP
+       SET password_hash = $1, role = 'super_admin', is_verified = true, updated_at = CURRENT_TIMESTAMP
        WHERE LOWER(email) = LOWER($2)
        RETURNING id`,
       [adminPasswordHash, adminEmail]
@@ -413,17 +469,17 @@ export async function seedDatabase() {
     if (existingAdmin.rows.length === 0) {
       await query(
         `INSERT INTO users (email, password_hash, role, is_verified)
-         VALUES ($1, $2, 'admin', true)
+         VALUES ($1, $2, 'super_admin', true)
          ON CONFLICT (email) DO UPDATE
          SET password_hash = EXCLUDED.password_hash,
-             role = 'admin',
+             role = 'super_admin',
              is_verified = true,
              updated_at = CURRENT_TIMESTAMP`,
         [adminEmail, adminPasswordHash]
       );
     }
 
-    console.log('🎉 Seed complete! Default admin created or restored (admin@swipe.com / admin123).');
+    console.log('🎉 Seed complete! Default super admin created or restored (admin@swipe.com / admin123).');
   } catch (err) {
     console.error('⚠️ Error seeding database:', err.message);
   }

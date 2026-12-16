@@ -2,49 +2,49 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 
   <url>
-    <loc>https://swipeandco.vercel.app/</loc>
+    <loc>https://swipe4gift.com/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
 
   <url>
-    <loc>https://swipeandco.vercel.app/shop</loc>
+    <loc>https://swipe4gift.com/shop</loc>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
 
   <url>
-    <loc>https://swipeandco.vercel.app/b2b</loc>
+    <loc>https://swipe4gift.com/b2b</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <url>
-    <loc>https://swipeandco.vercel.app/gift-builder</loc>
+    <loc>https://swipe4gift.com/gift-builder</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <url>
-    <loc>https://swipeandco.vercel.app/about</loc>
+    <loc>https://swipe4gift.com/about</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
 
   <url>
-    <loc>https://swipeandco.vercel.app/privacy-policy</loc>
+    <loc>https://swipe4gift.com/privacy-policy</loc>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
 
   <url>
-    <loc>https://swipeandco.vercel.app/terms</loc>
+    <loc>https://swipe4gift.com/terms</loc>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
 
   <url>
-    <loc>https://swipeandco.vercel.app/shipping</loc>
+    <loc>https://swipe4gift.com/shipping</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>

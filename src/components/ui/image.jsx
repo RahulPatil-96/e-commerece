@@ -234,12 +234,42 @@ const ResponsiveImage = React.forwardRef(
 )
 ResponsiveImage.displayName = "ResponsiveImage"
 
+function buildModernResponsiveProps(/** @type {string} */ src, /** @type {number} */ quality = 85) {
+  try {
+    const parsed = new URL(src)
+    const widths = [400, 800, 1200]
+    if (parsed.hostname === "images.unsplash.com") {
+      const srcSet = widths
+        .map((w) => {
+          const u = new URL(src)
+          u.searchParams.set("auto", "format")
+          u.searchParams.set("w", String(w))
+          u.searchParams.set("q", String(quality))
+          return `${u.toString()} ${w}w`
+        })
+        .join(", ")
+      return { srcSet, sizes: "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw" }
+    }
+    if (parsed.hostname === "ik.imagekit.io") {
+      const srcSet = widths
+        .map((w) => {
+          const u = new URL(src)
+          u.searchParams.set("tr", `w-${w},f-auto,q-${quality}`)
+          return `${u.toString()} ${w}w`
+        })
+        .join(", ")
+      return { srcSet, sizes: "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw" }
+    }
+  } catch {
+    // Ignore non-URL strings (e.g. relative assets or data URIs)
+  }
+  return {}
+}
+
 /**
- * Image with built-in Wix Media Platform support: URLs on media.base44.com /
- * static.wixstatic.com are served resized to the rendered container (per
- * device pixel ratio) and re-encoded to WebP; `fittingType="fill"` crops
- * server-side, optionally anchored at a focal point. Other URLs render as a
- * plain <img>. Failed loads swap to a fallback image.
+ * Image with built-in Wix Media Platform, ImageKit, and Unsplash responsive support:
+ * emits responsive srcSet with WebP/AVIF auto-format negotiation, lazy-loading, and
+ * async decoding defaults. Failed loads swap to a fallback image.
  */
 const Image = React.forwardRef(
   (/** @type {ImageProps} */ {
@@ -250,6 +280,8 @@ const Image = React.forwardRef(
       focalPointX,
       focalPointY,
       quality = 90,
+      loading = "lazy",
+      decoding = "async",
       ...props
     },
     /** @type {React.Ref<HTMLImageElement>} */ ref
@@ -261,6 +293,8 @@ const Image = React.forwardRef(
     }, [src])
 
     const imageProps = {
+      loading,
+      decoding,
       ...props,
       onError: () => setImgSrc(FALLBACK_IMAGE_URL),
     }
@@ -279,8 +313,17 @@ const Image = React.forwardRef(
 
     if (!parsed) {
       const isErrorUrl = imgSrc === FALLBACK_IMAGE_URL
+      const responsiveAttrs = !isErrorUrl && typeof imgSrc === "string"
+        ? buildModernResponsiveProps(imgSrc, quality)
+        : {}
       return (
-        <img ref={ref} src={imgSrc} {...imageProps} data-error-image={isErrorUrl || undefined} />
+        <img
+          ref={ref}
+          src={imgSrc}
+          {...responsiveAttrs}
+          {...imageProps}
+          data-error-image={isErrorUrl || undefined}
+        />
       )
     }
 

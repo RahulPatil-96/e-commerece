@@ -11,6 +11,7 @@ import AuthLayout from "@/components/AuthLayout";
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [website, setWebsite] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -33,7 +34,7 @@ export default function Login() {
     setError("");
     setLoading(true);
     try {
-      await authLogin(email, password);
+      await authLogin(email, password, website);
       toast({
         title: "Welcome back!",
         description: "You have logged in successfully.",
@@ -67,6 +68,18 @@ export default function Login() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="hidden" aria-hidden="true">
+          <label htmlFor="login-website">Website</label>
+          <input
+            id="login-website"
+            name="website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+        </div>
         <div className="space-y-2">
           <Label htmlFor="email">Email</Label>
           <div className="relative">

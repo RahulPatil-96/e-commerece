@@ -49,13 +49,10 @@ const MainRoutes = () => {
         <html lang="en" />
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta property="og:title" content="Swipe Stationery" />
-        <meta property="og:description" content="Premium handcrafted stationery and desk accessories." />
         <meta property="og:type" content="website" />
         <meta name="twitter:card" content="summary_large_image" />
-        <link rel="canonical" href="https://swipeandcovercel.app" />
       </Helmet>
-      <PageMeta title="Swipe Stationery" description="Premium stationery, writing instruments, and corporate gifts." canonical="https://swipeandcovercel.app" />
+      <PageMeta title="Swipe4Gift" description="Premium stationery, writing instruments, and corporate gifts." canonical="https://swipe4gift.com" />
       <Suspense fallback={<div className="fixed inset-0 flex items-center justify-center bg-background"><div className="w-8 h-8 border-4 border-muted border-t-accent rounded-full animate-spin" /></div>}>
         <Routes>
           <Route element={<ErrorBoundary><Layout /></ErrorBoundary>}>

@@ -110,14 +110,15 @@ app.use((req, res, next) => {
   if (process.env.NODE_ENV === 'production') {
     res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
-  // Basic CSP — allow self, ImageKit, Unsplash product imagery, and Leaflet map tiles
+  // Basic CSP — allow self, ImageKit (images & video), Unsplash product imagery, and Leaflet map tiles
   res.set(
     'Content-Security-Policy',
     "default-src 'self'; " +
     "script-src 'self' 'unsafe-inline'; " +
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
     "img-src 'self' data: blob: https://ik.imagekit.io https://images.unsplash.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://*.tile.openstreetmap.fr; " +
-    "connect-src 'self' https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://*.tile.openstreetmap.fr; " +
+    "media-src 'self' data: blob: https:; " +
+    "connect-src 'self' https://upload.imagekit.io https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://*.tile.openstreetmap.fr; " +
     "font-src 'self' data: https://fonts.gstatic.com;"
   );
   next();
@@ -145,10 +146,8 @@ app.use('/api', (req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('X-Frame-Options', 'DENY');
   res.set('X-XSS-Protection', '1; mode=block');
-// Cache product and category endpoints. The ETag is derived from a content
-  // hash of the response body so it stays stable across requests with the same
-  // data (proper HTTP caching), instead of changing every single request.
-  if (req.method === 'GET' && (req.path.startsWith('/products') || req.path.startsWith('/categories'))) {
+// Cache public category & site-content endpoints; product responses vary by user role so keep them private.
+  if (req.method === 'GET' && (req.path.startsWith('/categories') || req.path.startsWith('/site-content'))) {
     res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
     const originalJson = res.json.bind(res);
     res.json = (body) => {
@@ -156,6 +155,9 @@ app.use('/api', (req, res, next) => {
       res.set('ETag', etag);
       return originalJson(body);
     };
+  } else if (req.method === 'GET' && req.path.startsWith('/products')) {
+    res.set('Cache-Control', 'private, no-cache, must-revalidate');
+    res.set('Vary', 'Authorization');
   } else if (req.method === 'GET') {
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
   }
@@ -195,7 +197,21 @@ const generalLimiter = rateLimit({
   message: { message: 'Too many requests, please try again later.' },
 });
 
+const strictAbuseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: isLocalhostRequest,
+  message: { message: 'Too many attempts. Please wait a few minutes and try again.' },
+});
+
+app.use('/api/auth/login', strictAbuseLimiter);
+app.use('/api/auth/register', strictAbuseLimiter);
+app.use('/api/auth/forgot-password', strictAbuseLimiter);
 app.use('/api/auth', authLimiter);
+app.post('/api/inquiries', strictAbuseLimiter);
+app.post('/api/newsletter', strictAbuseLimiter);
 app.use('/api/inquiries', generalLimiter);
 app.use('/api/newsletter', generalLimiter);
 // app.use('/api/payments', generalLimiter);
@@ -227,16 +243,99 @@ app.use('/api/upload', uploadRouter);
 
 // Swagger / OpenAPI documentation
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
-  customSiteTitle: 'Swipe Stationery API Docs',
+  customSiteTitle: 'Swipe4Gift API Docs',
   swaggerOptions: {
     persistAuthorization: true,
     displayRequestDuration: true,
   },
 }));
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Structured health check endpoint (DB connectivity + non-secret service readiness)
+app.get('/api/health', async (req, res) => {
+  const startedAt = Date.now();
+  let dbStatus = 'up';
+  let dbLatencyMs = null;
+  try {
+    const { query } = await import('./db.js');
+    await query('SELECT 1');
+    dbLatencyMs = Date.now() - startedAt;
+  } catch (err) {
+    dbStatus = 'down';
+    logger.error('Health check DB probe failed:', { error: err.message });
+  }
+
+  const services = {
+    database: { status: dbStatus, latencyMs: dbLatencyMs },
+    smtp: { configured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER) },
+    imagekit: { configured: Boolean(process.env.IMAGEKIT_PUBLIC_KEY && process.env.IMAGEKIT_PRIVATE_KEY && process.env.IMAGEKIT_URL_ENDPOINT) },
+    googleOAuth: { configured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) },
+  };
+
+  res.status(dbStatus === 'up' ? 200 : 503).json({
+    status: dbStatus === 'up' ? 'ok' : 'degraded',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    services,
+  });
+});
+
+// Dynamic XML sitemap for SEO (static routes + public categories + retail/shared products)
+app.get('/sitemap.xml', async (req, res) => {
+  const siteUrl = (process.env.FRONTEND_URL || 'https://swipe4gift.com').replace(/\/+$/, '');
+  const escapeXml = (str) => String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+
+  const staticUrls = [
+    { loc: `${siteUrl}/`, changefreq: 'weekly', priority: '1.0' },
+    { loc: `${siteUrl}/shop`, changefreq: 'daily', priority: '0.9' },
+    { loc: `${siteUrl}/b2b`, changefreq: 'monthly', priority: '0.8' },
+    { loc: `${siteUrl}/gift-builder`, changefreq: 'weekly', priority: '0.8' },
+    { loc: `${siteUrl}/about`, changefreq: 'monthly', priority: '0.6' },
+    { loc: `${siteUrl}/shipping`, changefreq: 'monthly', priority: '0.4' },
+    { loc: `${siteUrl}/privacy-policy`, changefreq: 'yearly', priority: '0.3' },
+    { loc: `${siteUrl}/terms`, changefreq: 'yearly', priority: '0.3' },
+  ];
+
+  try {
+    const { query } = await import('./db.js');
+    const [catResult, prodResult] = await Promise.all([
+      query('SELECT name, updated_at FROM categories ORDER BY display_order ASC'),
+      query("SELECT id, updated_at FROM products WHERE audience IN ('retail', 'both') ORDER BY updated_at DESC LIMIT 500"),
+    ]);
+
+    const categoryUrls = catResult.rows.map((c) => ({
+      loc: `${siteUrl}/shop?category=${encodeURIComponent(c.name)}`,
+      changefreq: 'daily',
+      priority: '0.8',
+      lastmod: c.updated_at ? new Date(c.updated_at).toISOString().slice(0, 10) : undefined,
+    }));
+
+    const productUrls = prodResult.rows.map((p) => ({
+      loc: `${siteUrl}/product/${p.id}`,
+      changefreq: 'weekly',
+      priority: '0.7',
+      lastmod: p.updated_at ? new Date(p.updated_at).toISOString().slice(0, 10) : undefined,
+    }));
+
+    const allUrls = [...staticUrls, ...categoryUrls, ...productUrls];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allUrls
+      .map(
+        (u) =>
+          `  <url>\n    <loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `\n    <lastmod>${u.lastmod}</lastmod>` : ''}\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      )
+      .join('\n')}\n</urlset>`;
+
+    res.set('Content-Type', 'application/xml; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=1800');
+    return res.send(xml);
+  } catch (err) {
+    logger.warn('Dynamic sitemap fallback:', { error: err.message });
+    return res.sendFile(path.join(__dirname, '..', 'public', 'sitemap.xml'));
+  }
 });
 
 // Serve frontend assets in production when available
@@ -257,10 +356,14 @@ app.use((req, res, next) => {
   res.sendFile(path.join(staticPath, 'index.html'));
 });
 
-// Global Error Handler
+// Global Error Handler — never expose raw error messages or stack traces in production
 app.use((err, req, res, next) => {
+  const status = err.status || 500;
   logger.error('Unhandled Server Error:', { error: err.message, stack: err.stack });
-  res.status(err.status || 500).json({ message: err.message || 'Internal Server Error' });
+  const message = process.env.NODE_ENV === 'production' && status >= 500
+    ? 'Internal Server Error'
+    : (err.message || 'Internal Server Error');
+  res.status(status).json({ message });
 });
 
 // Periodic cleanup of expired/used password reset & OTP verification rows so
@@ -298,14 +401,18 @@ async function startServer() {
       logger.warn(`Missing optional environment variables: ${missingRecommended.join(', ')}. Some features may not work.`);
     }
 
-    await initDb();
+    if (process.env.SKIP_SCHEMA_INIT !== 'true') {
+      await initDb();
+    } else {
+      logger.info('SKIP_SCHEMA_INIT=true — skipping startup schema DDL');
+    }
     // Run 'npm run seed' once manually to populate admin user, categories and
     // site content. Removed from auto-start to avoid DDL overhead on every restart.
 
     // Start the HTTP server now that the DB is ready.
     app.listen(PORT, () => {
-      logger.info(`Swipe API server running on http://localhost:${PORT}`);
-      console.log(`✅ Swipe API server listening on port ${PORT}`);
+      logger.info(`Swipe4Gift API server running on http://localhost:${PORT}`);
+      console.log(`✅ Swipe4Gift API server listening on port ${PORT}`);
     });
 
     // Run auth cleanup periodically (first run shortly after startup).

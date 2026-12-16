@@ -13,7 +13,7 @@ export default function Footer() {
               { icon: Truck, title: 'Complimentary Delivery', desc: 'On all orders above ₹999' },
               { icon: Award, title: 'Archival Quality', desc: 'Acid-free 120gsm paper' },
               { icon: ShieldCheck, title: 'Enterprise Ready', desc: 'Custom laser engraving & embossing' },
-              { icon: Heart, title: 'Artisanal Craft', desc: 'Handcrafted in Bengaluru' },
+              { icon: Heart, title: 'Artisanal Craft', desc: 'Handcrafted in Pune' },
             ].map((t, i) => (
               <div key={i} className="flex items-center gap-3.5">
                 <div className="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
@@ -42,7 +42,7 @@ export default function Footer() {
                 </span>
               </span>
               <span className="font-serif-display text-2xl font-bold tracking-tight text-white">
-                Swipe<span className="text-accent font-sans">.</span>
+                Swipe4Gift<span className="text-accent font-sans">.</span>
               </span>
             </div>
 

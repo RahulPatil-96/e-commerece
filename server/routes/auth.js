@@ -6,6 +6,7 @@ import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { z } from 'zod';
 import { query } from '../db.js';
+import { normalizeRole } from '../middleware/auth.js';
 import { sendEmail } from '../utils/email.js';
 import logger from '../utils/logger.js';
 
@@ -65,10 +66,10 @@ if (googleOAuthConfigured) {
               );
               user = userResult.rows[0];
             } else {
-              // 3) Create a brand new account
+              // 3) Create a brand new account (default role: retail)
               userResult = await query(
                 `INSERT INTO users (email, password_hash, role, is_verified, google_id, first_name, last_name, avatar_url, auth_provider)
-                 VALUES ($1, '', 'user', TRUE, $2, $3, $4, $5, 'google')
+                 VALUES ($1, '', 'retail', TRUE, $2, $3, $4, $5, 'google')
                  RETURNING *`,
                 [email, googleId, firstName, lastName, avatarUrl]
               );
@@ -86,12 +87,27 @@ if (googleOAuthConfigured) {
   );
 }
 
-const registerSchema = z.object({ email: z.string().email(), password: z.string().min(8) });
-const loginSchema = z.object({ email: z.string().email(), password: z.string().min(8) });
+const registerSchema = z.object({ email: z.string().email(), password: z.string().min(8), website: z.string().optional() });
+const loginSchema = z.object({ email: z.string().email(), password: z.string().min(8), website: z.string().optional() });
 const verifyOtpSchema = z.object({ email: z.string().email(), otpCode: z.string().min(4).max(6) });
 const resendOtpSchema = z.object({ email: z.string().email() });
 const forgotPasswordSchema = z.object({ email: z.string().email() });
 const resetPasswordSchema = z.object({ resetToken: z.string().min(20), newPassword: z.string().min(8) });
+const oauthExchangeSchema = z.object({ code: z.string().min(16) });
+
+// Short-lived one-time OAuth exchange codes so JWTs are never placed in URLs/browser history.
+const OAUTH_CODE_TTL_MS = 60 * 1000;
+const oauthExchangeCodes = new Map();
+
+function issueOAuthExchangeCode(payload) {
+  const now = Date.now();
+  for (const [k, entry] of oauthExchangeCodes.entries()) {
+    if (entry.expiresAt <= now) oauthExchangeCodes.delete(k);
+  }
+  const code = crypto.randomBytes(24).toString('hex');
+  oauthExchangeCodes.set(code, { ...payload, expiresAt: now + OAUTH_CODE_TTL_MS });
+  return code;
+}
 
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
@@ -106,7 +122,7 @@ function createResetToken() {
 }
 
 function signToken(user) {
-  return jwt.sign({ id: user.id, email: user.email, role: user.role || 'user' }, JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign({ id: user.id, email: user.email, role: normalizeRole(user.role) }, JWT_SECRET, { expiresIn: '7d' });
 }
 
 async function sendVerificationEmail(email, code) {
@@ -148,7 +164,10 @@ async function getUserByEmail(email) {
 
 router.post('/register', async (req, res) => {
   try {
-    const { email, password } = registerSchema.parse(req.body);
+    const { email, password, website } = registerSchema.parse(req.body);
+    if (website && website.trim().length > 0) {
+      return res.status(400).json({ message: 'Invalid registration submission' });
+    }
     const normalizedEmail = normalizeEmail(email);
     const passwordHash = await bcrypt.hash(password, 10);
 
@@ -157,27 +176,33 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'Email already registered' });
     }
 
-    // New accounts are active immediately; existing unverified accounts can still use OTP verification.
+    // New accounts are active immediately with default role 'retail'.
     const userResult = await query(
       'INSERT INTO users (email, password_hash, role, is_verified) VALUES ($1, $2, $3, TRUE) RETURNING id, email, role, is_verified',
-      [normalizedEmail, passwordHash, 'user']
+      [normalizedEmail, passwordHash, 'retail']
     );
     const newUser = userResult.rows[0];
 
     return res.status(201).json({
       message: 'Registration successful.',
       access_token: signToken(newUser),
-      user: { id: newUser.id, email: newUser.email, role: newUser.role, is_verified: true }
+      user: { id: newUser.id, email: newUser.email, role: normalizeRole(newUser.role), is_verified: true }
     });
   } catch (error) {
     logger.error('Register error:', { error: error.message, stack: error.stack });
-    res.status(400).json({ message: error.message || 'Registration failed' });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid registration details' });
+    }
+    res.status(400).json({ message: 'Registration failed' });
   }
 });
 
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = loginSchema.parse(req.body);
+    const { email, password, website } = loginSchema.parse(req.body);
+    if (website && website.trim().length > 0) {
+      return res.status(400).json({ message: 'Invalid login submission' });
+    }
     const normalizedEmail = normalizeEmail(email);
     const user = await getUserByEmail(normalizedEmail);
 
@@ -200,10 +225,13 @@ router.post('/login', async (req, res) => {
     }
 
     const token = signToken(user);
-    return res.json({ access_token: token, user: { id: user.id, email: user.email, role: user.role || 'user', is_verified: true } });
+    return res.json({ access_token: token, user: { id: user.id, email: user.email, role: normalizeRole(user.role), is_verified: true } });
   } catch (error) {
     logger.error('Login error:', { error: error.message, stack: error.stack });
-    res.status(400).json({ message: error.message || 'Login failed' });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid email or password format' });
+    }
+    res.status(400).json({ message: 'Login failed' });
   }
 });
 
@@ -229,7 +257,7 @@ router.post('/verify-otp', async (req, res) => {
 
     const user = await getUserByEmail(normalizedEmail);
     const token = signToken(user);
-    return res.json({ access_token: token, user: { id: user.id, email: user.email, role: user.role || 'user' } });
+    return res.json({ access_token: token, user: { id: user.id, email: user.email, role: normalizeRole(user.role) } });
   } catch (error) {
     logger.error('Verify OTP error:', { error: error.message, stack: error.stack });
     res.status(400).json({ message: error.message || 'Verification failed' });
@@ -384,29 +412,46 @@ router.get(
       }
 
       const token = signToken(freshUser);
+      const code = issueOAuthExchangeCode({
+        access_token: token,
+        user: {
+          id: freshUser.id,
+          email: freshUser.email,
+          role: normalizeRole(freshUser.role),
+          is_verified: freshUser.is_verified,
+          first_name: freshUser.first_name,
+          last_name: freshUser.last_name,
+          avatar_url: freshUser.avatar_url,
+        },
+      });
 
-// Redirect back to the frontend callback page which stores the token.
-      // Use a URL fragment (#access_token=) rather than a query string so the
-      // JWT is not exposed in server logs / browser history / referrer headers.
-      return res.redirect(
-        `${FRONTEND_URL}/oauth-callback#access_token=${encodeURIComponent(token)}&user=${encodeURIComponent(
-          JSON.stringify({
-            id: freshUser.id,
-            email: freshUser.email,
-            role: freshUser.role || 'user',
-            is_verified: freshUser.is_verified,
-            first_name: freshUser.first_name,
-            last_name: freshUser.last_name,
-            avatar_url: freshUser.avatar_url,
-          })
-        )}`
-      );
+      // Pass only a short-lived opaque one-time code so no JWT is exposed in URLs or browser history.
+      return res.redirect(`${FRONTEND_URL}/oauth-callback?code=${encodeURIComponent(code)}`);
     } catch (error) {
       logger.error('Google OAuth callback error:', { error: error.message, stack: error.stack });
       return res.redirect(`${FRONTEND_URL}/login?oauth_error=1`);
     }
   }
 );
+
+// POST /api/auth/oauth-exchange — exchange a one-time OAuth code for the JWT session
+router.post('/oauth-exchange', (req, res) => {
+  try {
+    const { code } = oauthExchangeSchema.parse(req.body);
+    const entry = oauthExchangeCodes.get(code);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      oauthExchangeCodes.delete(code);
+      return res.status(400).json({ message: 'OAuth sign-in session expired. Please try again.' });
+    }
+    oauthExchangeCodes.delete(code);
+    return res.json({ access_token: entry.access_token, user: entry.user });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Invalid OAuth exchange code' });
+    }
+    return res.status(400).json({ message: 'OAuth sign-in exchange failed' });
+  }
+});
 
 router.get('/me', async (req, res) => {
   const authHeader = req.headers['authorization'];
@@ -425,7 +470,8 @@ router.get('/me', async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(401).json({ message: 'User no longer exists' });
     }
-    return res.json(result.rows[0]);
+    const userRow = result.rows[0];
+    return res.json({ ...userRow, role: normalizeRole(userRow.role) });
   } catch (err) {
     return res.status(401).json({ message: 'Token expired or invalid' });
   }

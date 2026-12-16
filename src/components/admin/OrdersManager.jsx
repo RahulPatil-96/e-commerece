@@ -1,16 +1,24 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, FileDown, Search } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, ChevronDown, ChevronUp, FileDown, RotateCcw, Search, Undo2, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
+import { useAuth } from '@/lib/AuthContext';
+import { isSuperAdminRole } from '@/lib/roles';
 import { useToast } from '@/components/ui/use-toast';
-// Lazy-loaded: jsPDF + html2canvas + QRCode are heavy (≈620 kB). Only admins
-// ever download receipts, so we import the module on-demand the first time
-// handleDownloadReceipt is called rather than including it in the initial bundle.
-// The import() call is cached by the browser after the first load.
+// Lazy-loaded: jsPDF + html2canvas + QRCode are heavy (≈620 kB).
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
-const ORDER_TYPES = ['retail', 'wholesale', 'bulk', 'b2b'];
+const ORDER_TYPES = ['retail', 'wholesale'];
+
+const ALLOWED_STATUS_TRANSITIONS = {
+  pending: ['pending', 'processing', 'cancelled'],
+  processing: ['processing', 'shipped', 'cancelled'],
+  shipped: ['shipped', 'delivered'],
+  delivered: ['delivered'],
+  cancelled: ['cancelled'],
+};
 
 /** @typedef {{ name?: string, text?: string, placement?: string, color?: string, font?: string, [key: string]: any }} Customization */
 /** @typedef {{ id: string | number, name: string, qty: number, price: number, customization?: Customization, customization_price?: number, [key: string]: any }} OrderLineItem */
@@ -20,13 +28,14 @@ const paymentStatusColor = (/** @type {string | undefined} */ ps) => ({
   paid: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20',
   pending: 'bg-amber-500/10 text-amber-600 border-amber-500/20',
   failed: 'bg-rose-500/10 text-rose-600 border-rose-500/20',
-  refunded: 'bg-secondary text-muted-foreground border-border/60',
+  refunded: 'bg-purple-500/10 text-purple-600 border-purple-500/20',
 }[ps || 'pending'] || 'bg-secondary text-muted-foreground border-border/60');
 
 const paymentStatusLabel = (/** @type {string | undefined} */ ps) => {
   if (ps === 'paid') return 'Accepted';
-  if (!ps) return 'Pending';
-  return ps;
+  if (ps === 'refunded') return 'Refunded';
+  if (ps === 'failed') return 'Failed';
+  return 'Pending';
 };
 
 const statusColor = (/** @type {string | undefined} */ s) => ({
@@ -52,8 +61,6 @@ const CUSTOM_FONT_LABELS = {
   "'Brush Script MT', cursive": 'Script',
   'ui-monospace, monospace': 'Mono',
 };
-
-const customName = (c) => c?.name || c?.text || '';
 
 const colorLabel = (hex) => {
   const key = String(hex || '').trim().toLowerCase();
@@ -83,33 +90,72 @@ const formatDate = (dateStr) => {
 };
 
 export default function OrdersManager() {
+  const { user } = useAuth();
+  const isSuperAdmin = isSuperAdminRole(user?.role);
   const { toast } = useToast();
   const [orders, setOrders] = useState(/** @type {OrderItem[]} */ ([]));
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [expandedOrderId, setExpandedOrderId] = useState(/** @type {string | number | null} */ (null));
   const [updatingPaymentId, setUpdatingPaymentId] = useState(/** @type {string | number | null} */ (null));
+  const [paymentConfirm, setPaymentConfirm] = useState(/** @type {null | { order: OrderItem, nextPaymentStatus: 'pending' | 'refunded' }} */ (null));
+  const [cancelConfirmOrder, setCancelConfirmOrder] = useState(/** @type {OrderItem | null} */ (null));
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
 
-  const fetch = () => {
+  const fetchOrders = useCallback(() => {
     setLoading(true);
+    setLoadError('');
     apiClient.entities.Order.list('-created_date', 200)
       .then((data) => setOrders(Array.isArray(data) ? data : []))
-      .catch(() => setOrders([]))
+      .catch((err) => {
+        setOrders([]);
+        setLoadError(err instanceof Error ? err.message : 'Failed to load orders');
+      })
       .finally(() => setLoading(false));
-  };
+  }, []);
 
-  useEffect(fetch, []);
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
 
-  const updateStatus = async (id, status) => {
+  const updateStatus = async (id, status, order) => {
+    if (status === 'cancelled' && order?.status !== 'cancelled') {
+      setCancelConfirmOrder(order);
+      return;
+    }
     try {
       await apiClient.entities.Order.update(id, { status });
       toast({ title: `Order status updated to ${status}` });
-      fetch();
+      fetchOrders();
     } catch (err) {
-      toast({ title: 'Failed to update order status', variant: 'destructive' });
+      toast({
+        title: 'Failed to update order status',
+        description: err instanceof Error ? err.message : 'Invalid status transition.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const confirmCancelOrder = async () => {
+    if (!cancelConfirmOrder) return;
+    setConfirmLoading(true);
+    try {
+      await apiClient.entities.Order.update(cancelConfirmOrder.id, { status: 'cancelled' });
+      toast({ title: `Order #${cancelConfirmOrder.id} cancelled`, description: 'Product stock has been restored.' });
+      setCancelConfirmOrder(null);
+      fetchOrders();
+    } catch (err) {
+      toast({
+        title: 'Failed to cancel order',
+        description: err instanceof Error ? err.message : 'Could not cancel order.',
+        variant: 'destructive',
+      });
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
@@ -117,8 +163,8 @@ export default function OrdersManager() {
     try {
       await apiClient.entities.Order.update(id, { tracking_number });
       toast({ title: 'Tracking number saved' });
-      fetch();
-    } catch (err) {
+      fetchOrders();
+    } catch {
       toast({ title: 'Failed to update tracking', variant: 'destructive' });
     }
   };
@@ -128,10 +174,44 @@ export default function OrdersManager() {
     try {
       await apiClient.entities.Order.update(id, { payment_status: 'paid' });
       toast({ title: `Payment marked as accepted for Order #${id}` });
-      fetch();
+      fetchOrders();
     } catch (err) {
-      toast({ title: 'Failed to mark payment as accepted', variant: 'destructive' });
+      toast({
+        title: 'Failed to mark payment as accepted',
+        description: err instanceof Error ? err.message : 'Try again.',
+        variant: 'destructive',
+      });
     } finally {
+      setUpdatingPaymentId(null);
+    }
+  };
+
+  const confirmPaymentCorrectionOrRefund = async () => {
+    if (!paymentConfirm) return;
+    const { order, nextPaymentStatus } = paymentConfirm;
+    setConfirmLoading(true);
+    setUpdatingPaymentId(order.id);
+    try {
+      await apiClient.entities.Order.update(order.id, {
+        payment_status: nextPaymentStatus,
+        payment_reason:
+          nextPaymentStatus === 'refunded'
+            ? `Super Admin marked Order #${order.id} as refunded`
+            : `Super Admin reverted mistaken payment acceptance on Order #${order.id} to pending`,
+      });
+      toast({
+        title: nextPaymentStatus === 'refunded' ? `Order #${order.id} marked as refunded` : `Order #${order.id} payment reverted to pending`,
+      });
+      setPaymentConfirm(null);
+      fetchOrders();
+    } catch (err) {
+      toast({
+        title: 'Payment update failed',
+        description: err instanceof Error ? err.message : 'Only Super Admin can revert or refund accepted payments.',
+        variant: 'destructive',
+      });
+    } finally {
+      setConfirmLoading(false);
       setUpdatingPaymentId(null);
     }
   };
@@ -149,8 +229,10 @@ export default function OrdersManager() {
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       const matchStatus = statusFilter === 'all' || (o.status || '').toLowerCase() === statusFilter.toLowerCase();
-      const matchType = typeFilter === 'all' || (o.order_type || 'retail').toLowerCase() === typeFilter.toLowerCase();
-      
+      const normalizedType = (o.order_type || 'retail').toLowerCase();
+      const effectiveType = normalizedType === 'b2b' || normalizedType === 'bulk' ? 'wholesale' : normalizedType;
+      const matchType = typeFilter === 'all' || effectiveType === typeFilter.toLowerCase();
+
       const q = search.toLowerCase().trim();
       const matchSearch = !q || [
         String(o.id),
@@ -175,13 +257,14 @@ export default function OrdersManager() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search order #, customer, or phone..."
+            aria-label="Search orders"
             className="w-full pl-11 pr-4 py-2.5 rounded-full bg-card border border-border/80 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-accent shadow-soft"
           />
         </div>
 
-<div className="flex items-center gap-3">
+        <div className="flex items-center gap-3">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-44">
+            <SelectTrigger className="w-44" aria-label="Filter orders by status">
               <SelectValue placeholder="All Statuses" />
             </SelectTrigger>
             <SelectContent>
@@ -191,7 +274,7 @@ export default function OrdersManager() {
           </Select>
 
           <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <SelectTrigger className="w-44">
+            <SelectTrigger className="w-44" aria-label="Filter orders by type">
               <SelectValue placeholder="All Order Types" />
             </SelectTrigger>
             <SelectContent>
@@ -206,6 +289,18 @@ export default function OrdersManager() {
       {loading ? (
         <div className="space-y-3">
           {[...Array(5)].map((_, i) => <div key={i} className="h-14 bg-secondary animate-pulse rounded-xl" />)}
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="rounded-xl border border-border bg-card p-10 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-destructive mx-auto" />
+          <p className="text-sm font-semibold text-foreground">{loadError}</p>
+          <button
+            type="button"
+            onClick={fetchOrders}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary text-primary-foreground text-xs font-semibold"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Retry
+          </button>
         </div>
       ) : (
         <div className="overflow-x-auto border border-border rounded-xl bg-card">
@@ -225,6 +320,9 @@ export default function OrdersManager() {
             <TableBody className="divide-y divide-border/60">
               {filteredOrders.map((o) => {
                 const isExpanded = expandedOrderId === o.id;
+                const currentStatus = o.status || 'pending';
+                const allowedNextStatuses = ALLOWED_STATUS_TRANSITIONS[currentStatus] || [currentStatus];
+
                 return (
                   <Fragment key={o.id}>
                     <TableRow className="hover:bg-secondary/30 transition-colors">
@@ -249,30 +347,57 @@ export default function OrdersManager() {
                           <span className={`text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-full border ${paymentStatusColor(o.payment_status)}`}>
                             {paymentStatusLabel(o.payment_status)}
                           </span>
-                          {o.payment_status !== 'paid' && o.status !== 'cancelled' && (
+                          {o.payment_status !== 'paid' && o.payment_status !== 'refunded' && o.status !== 'cancelled' && (
                             <button
                               type="button"
                               onClick={() => markPaymentAccepted(o.id)}
                               disabled={updatingPaymentId === o.id}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 text-[10px] font-bold uppercase tracking-wider transition-colors disabled:opacity-50 whitespace-nowrap shadow-sm"
-                              title="Mark payment as accepted (e.g. received via WhatsApp)"
+                              title="Mark payment as accepted"
                             >
                               <CheckCircle2 className="w-3 h-3" />
                               {updatingPaymentId === o.id ? 'Saving...' : 'Payment Accepted'}
                             </button>
                           )}
+                          {o.payment_status === 'paid' && isSuperAdmin && (
+                            <div className="flex flex-wrap items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setPaymentConfirm({ order: o, nextPaymentStatus: 'pending' })}
+                                disabled={updatingPaymentId === o.id}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-[10px] font-semibold transition-colors whitespace-nowrap"
+                                title="Super Admin: Undo mistaken payment acceptance"
+                              >
+                                <Undo2 className="w-3 h-3" /> Revert
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPaymentConfirm({ order: o, nextPaymentStatus: 'refunded' })}
+                                disabled={updatingPaymentId === o.id}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 text-[10px] font-semibold transition-colors whitespace-nowrap"
+                                title="Super Admin: Mark payment as refunded"
+                              >
+                                <RotateCcw className="w-3 h-3" /> Refund
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </TableCell>
-<TableCell className="px-5 py-4 text-center">
+                      <TableCell className="px-5 py-4 text-center">
                         <Select
-                          value={o.status || 'pending'}
-                          onValueChange={(val) => updateStatus(o.id, val)}
+                          value={currentStatus}
+                          onValueChange={(val) => updateStatus(o.id, val, o)}
                         >
-                          <SelectTrigger className={`w-36 h-9 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full border ${statusColor(o.status)}`}>
+                          <SelectTrigger
+                            aria-label={`Status for Order #${o.id}`}
+                            className={`w-36 h-9 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full border ${statusColor(currentStatus)}`}
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                            {allowedNextStatuses.map((s) => (
+                              <SelectItem key={s} value={s}>{s}</SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       </TableCell>
@@ -282,12 +407,15 @@ export default function OrdersManager() {
                             onClick={() => handleDownloadReceipt(o)}
                             className="p-2 rounded-full hover:bg-secondary text-muted-foreground hover:text-accent transition-colors"
                             title="Download PDF Receipt"
+                            aria-label={`Download PDF receipt for Order #${o.id}`}
                           >
                             <FileDown className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => setExpandedOrderId(isExpanded ? null : o.id)}
                             className="p-2 rounded-full hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                            aria-label={isExpanded ? `Collapse Order #${o.id} details` : `Expand Order #${o.id} details`}
+                            aria-expanded={isExpanded}
                           >
                             {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                           </button>
@@ -315,6 +443,7 @@ export default function OrdersManager() {
                                   <input
                                     defaultValue={o.tracking_number || ''}
                                     placeholder="Enter tracking code..."
+                                    aria-label={`Tracking number for Order #${o.id}`}
                                     onBlur={(e) => updateTracking(o.id, e.target.value)}
                                     className="flex-1 px-3 py-2 rounded-xl bg-secondary border border-border/80 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-accent"
                                   />
@@ -322,7 +451,7 @@ export default function OrdersManager() {
                               </div>
                             </div>
 
-{/* Line Items */}
+                            {/* Line Items */}
                             <div className="space-y-2 pt-2 border-t border-border/60">
                               <p className="font-bold uppercase tracking-wider text-[10px] text-muted-foreground">Order Items ({o.items?.length || 0})</p>
                               <div className="grid gap-2">
@@ -335,7 +464,7 @@ export default function OrdersManager() {
                                         <p className="font-bold text-foreground">{item.name}</p>
                                         {hasCustom && (
                                           <div className="mt-1 space-y-0.5">
-{(cust.name || cust.text) && (
+                                            {(cust.name || cust.text) && (
                                               <p className="text-[11px] text-accent italic">Personalization: "{cust.name || cust.text}"</p>
                                             )}
                                             <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
@@ -380,17 +509,39 @@ export default function OrdersManager() {
                                     {o.payment_status === 'paid' ? 'Payment Accepted' : `Payment ${paymentStatusLabel(o.payment_status)}`}
                                   </span>
                                 </div>
-                                {o.payment_status !== 'paid' && o.status !== 'cancelled' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => markPaymentAccepted(o.id)}
-                                    disabled={updatingPaymentId === o.id}
-                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold transition-colors disabled:opacity-50 shadow-sm"
-                                  >
-                                    <CheckCircle2 className="w-4 h-4" />
-                                    {updatingPaymentId === o.id ? 'Marking Accepted...' : 'Mark as Payment Accepted'}
-                                  </button>
-                                )}
+                                <div className="flex flex-wrap gap-2">
+                                  {o.payment_status !== 'paid' && o.payment_status !== 'refunded' && o.status !== 'cancelled' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => markPaymentAccepted(o.id)}
+                                      disabled={updatingPaymentId === o.id}
+                                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold transition-colors disabled:opacity-50 shadow-sm"
+                                    >
+                                      <CheckCircle2 className="w-4 h-4" />
+                                      {updatingPaymentId === o.id ? 'Marking Accepted...' : 'Mark as Payment Accepted'}
+                                    </button>
+                                  )}
+                                  {o.payment_status === 'paid' && isSuperAdmin && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPaymentConfirm({ order: o, nextPaymentStatus: 'pending' })}
+                                        disabled={updatingPaymentId === o.id}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition-colors"
+                                      >
+                                        <Undo2 className="w-3.5 h-3.5" /> Revert Mistaken Payment
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPaymentConfirm({ order: o, nextPaymentStatus: 'refunded' })}
+                                        disabled={updatingPaymentId === o.id}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 text-xs font-semibold transition-colors"
+                                      >
+                                        <RotateCcw className="w-3.5 h-3.5" /> Refund Payment
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               </div>
 
                               <div className="w-full max-w-xs sm:ml-auto space-y-1.5 text-xs">
@@ -422,10 +573,51 @@ export default function OrdersManager() {
                   </Fragment>
                 );
               })}
+              {filteredOrders.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={8} className="px-5 py-12 text-center text-muted-foreground text-xs">
+                    No orders match your current filters.
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(paymentConfirm)}
+        onOpenChange={(open) => {
+          if (!open) setPaymentConfirm(null);
+        }}
+        title={
+          paymentConfirm?.nextPaymentStatus === 'refunded'
+            ? `Mark Order #${paymentConfirm.order.id} as Refunded?`
+            : `Revert Payment for Order #${paymentConfirm?.order.id}?`
+        }
+        description={
+          paymentConfirm?.nextPaymentStatus === 'refunded'
+            ? `This will mark ₹${(paymentConfirm.order.total || 0).toLocaleString('en-IN')} as refunded and record an audit log entry.`
+            : `This will undo the "Accepted" payment status on Order #${paymentConfirm?.order.id} back to Pending and record an audit log entry.`
+        }
+        confirmLabel={paymentConfirm?.nextPaymentStatus === 'refunded' ? 'Mark Refunded' : 'Revert to Pending'}
+        destructive={paymentConfirm?.nextPaymentStatus === 'refunded'}
+        loading={confirmLoading}
+        onConfirm={confirmPaymentCorrectionOrRefund}
+      />
+
+      <ConfirmDialog
+        open={Boolean(cancelConfirmOrder)}
+        onOpenChange={(open) => {
+          if (!open) setCancelConfirmOrder(null);
+        }}
+        title={`Cancel Order #${cancelConfirmOrder?.id}?`}
+        description="Cancelling this order will automatically restore all item quantities back to inventory. This cannot be undone."
+        confirmLabel="Cancel Order"
+        destructive
+        loading={confirmLoading}
+        onConfirm={confirmCancelOrder}
+      />
     </div>
   );
 }

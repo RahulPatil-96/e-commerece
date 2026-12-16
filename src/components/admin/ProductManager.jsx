@@ -10,13 +10,13 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 const AUDIENCES = ['both', 'retail', 'wholesale'];
 
 /** @typedef {{ id: string | number, name: string, description?: string, long_description?: string, price?: number, wholesale_price?: number, category?: string, audience?: string, image_url?: string, stock?: number, sku?: string, bulk_min_qty?: number, featured?: boolean, tags?: string[], dimensions?: string, material?: string, weight?: string, care_instructions?: string, color?: string, personalizable?: boolean, customization_price?: number, gallery?: string[], [key: string]: any }} Product */
-/** @typedef {{ name: string, description: string, long_description: string, price: string, wholesale_price: string, category: string, audience: string, image_url: string, stock: string, sku: string, bulk_min_qty: number, featured: boolean, tags: string[], dimensions: string, material: string, weight: string, care_instructions: string, color: string, personalizable: boolean, customization_price: string, gallery: string[] }} ProductForm */
+/** @typedef {{ name: string, description: string, long_description: string, price: string, wholesale_price: string, category: string, audience: string, image_url: string, stock: string, sku: string, bulk_min_qty: string, featured: boolean, tags: string[], dimensions: string, material: string, weight: string, care_instructions: string, color: string, personalizable: boolean, customization_price: string, gallery: string[] }} ProductForm */
 
 /** @type {ProductForm} */
 const EMPTY = {
   name: '', description: '', long_description: '', price: '', wholesale_price: '',
   category: '', audience: 'both', image_url: '', stock: '', sku: '',
-  bulk_min_qty: 1, featured: false, tags: [],
+  bulk_min_qty: '1', featured: false, tags: [],
   dimensions: '', material: '', weight: '', care_instructions: '', color: '',
   personalizable: false, customization_price: '', gallery: []
 };
@@ -130,7 +130,7 @@ export default function ProductManager() {
       price: p.price != null ? String(p.price) : '',
       wholesale_price: p.wholesale_price != null ? String(p.wholesale_price) : '',
       stock: p.stock != null ? String(p.stock) : '',
-      bulk_min_qty: p.bulk_min_qty ?? 1,
+      bulk_min_qty: p.bulk_min_qty != null ? String(p.bulk_min_qty) : '1',
       customization_price: p.customization_price != null ? String(p.customization_price) : '',
       color: p.color || '',
       tags: p.tags || [],
@@ -192,7 +192,7 @@ export default function ProductManager() {
       price: Number(form.price),
       wholesale_price: form.wholesale_price !== '' && form.wholesale_price !== null && form.wholesale_price !== undefined ? Number(form.wholesale_price) : null,
       stock: Number(form.stock) || 0,
-      bulk_min_qty: Number(form.bulk_min_qty) || 1,
+      bulk_min_qty: Math.max(1, parseInt(form.bulk_min_qty, 10) || 1),
       customization_price: form.personalizable ? Number(form.customization_price) || 0 : 0,
       gallery: form.gallery || [],
     };
@@ -262,6 +262,7 @@ export default function ProductManager() {
                 <th className="text-left px-5 py-4">Target Audience</th>
                 <th className="text-right px-5 py-4">Retail Price</th>
                 <th className="text-right px-5 py-4">Wholesale Rate</th>
+                <th className="text-right px-5 py-4">MOQ</th>
                 <th className="text-right px-5 py-4">Stock</th>
                 <th className="text-center px-5 py-4">Actions</th>
               </tr>
@@ -293,6 +294,9 @@ export default function ProductManager() {
                   <td className="px-5 py-3.5 text-right text-muted-foreground font-medium">
                     {p.wholesale_price ? `₹${p.wholesale_price.toLocaleString('en-IN')}` : '—'}
                   </td>
+                  <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-foreground">
+                    {Number(p.bulk_min_qty || 1)}
+                  </td>
                   <td className="px-5 py-3.5 text-right font-bold">
                     <span className={`px-2.5 py-1 rounded-full text-[11px] ${
                       (p.stock || 0) < 20 ? 'bg-destructive/10 text-destructive' : (p.stock || 0) < 50 ? 'bg-accent-soft text-accent' : 'text-foreground'
@@ -314,7 +318,7 @@ export default function ProductManager() {
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-muted-foreground text-xs">
+                  <td colSpan={8} className="px-5 py-12 text-center text-muted-foreground text-xs">
                     No products found
                   </td>
                 </tr>
@@ -493,8 +497,14 @@ export default function ProductManager() {
                   <input value={form.sku} onChange={e => setForm({...form, sku: e.target.value})} className="w-full px-4 py-3 rounded-2xl bg-secondary border border-border/80 font-medium focus:outline-none focus:ring-2 focus:ring-accent" />
                 </div>
                 <div>
-                  <label className="font-bold uppercase tracking-wider text-muted-foreground block mb-1">Bulk Min Qty</label>
-                  <input type="number" min="1" value={form.bulk_min_qty} onChange={e => setForm({...form, bulk_min_qty: Number(e.target.value)})} className="w-full px-4 py-3 rounded-2xl bg-secondary border border-border/80 font-medium focus:outline-none focus:ring-2 focus:ring-accent" />
+                  <label className="font-bold uppercase tracking-wider text-muted-foreground block mb-1">Bulk Min Qty (MOQ)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={form.bulk_min_qty}
+                    onChange={e => setForm({...form, bulk_min_qty: e.target.value})}
+                    className="w-full px-4 py-3 rounded-2xl bg-secondary border border-border/80 font-medium focus:outline-none focus:ring-2 focus:ring-accent"
+                  />
                 </div>
               </div>
 

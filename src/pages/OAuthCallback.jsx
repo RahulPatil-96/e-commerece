@@ -19,11 +19,9 @@ export default function OAuthCallback() {
     if (handled.current) return;
     handled.current = true;
 
-    // Parse the URL fragment (e.g. #access_token=...&user=...)
-    const hashParams = new URLSearchParams(window.location.hash.slice(1));
-    const accessToken = hashParams.get('access_token');
-    const userParam = hashParams.get('user');
-    const oauthError = hashParams.get('oauth_error');
+    const searchParams = new URLSearchParams(window.location.search);
+    const code = searchParams.get('code');
+    const oauthError = searchParams.get('oauth_error');
 
     const redirectTo = (() => {
       try {
@@ -34,7 +32,6 @@ export default function OAuthCallback() {
     })();
 
     const fail = (message = '') => {
-      // Surface the error as a query param the login page can read
       navigate(`/login?oauth_error=${encodeURIComponent(message || 'Google sign-in failed')}`, { replace: true });
     };
 
@@ -43,39 +40,33 @@ export default function OAuthCallback() {
       return;
     }
 
-    if (!accessToken) {
-      fail('No access token returned from Google sign-in.');
+    if (!code) {
+      fail('No authorization code returned from Google sign-in.');
       return;
     }
 
-    // Persist token
-    apiClient.auth.setToken(accessToken);
-
-    // If backend already returned user data, seed it directly
-    if (userParam) {
-      try {
-        const parsedUser = JSON.parse(userParam);
-        localStorage.setItem('swipe_user_cache', JSON.stringify(parsedUser));
-      } catch {
-        // Ignore malformed user param
-      }
-    }
-
-    // Clear the stored redirect target
     try {
       localStorage.removeItem('swipe_oauth_redirect');
     } catch {
       // Ignore
     }
 
-    // Refresh auth context state
-    checkUserAuth()
+    apiClient.auth.exchangeOAuthCode(code)
+      .then((data) => {
+        if (data?.user) {
+          try {
+            localStorage.setItem('swipe_user_cache', JSON.stringify(data.user));
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        return checkUserAuth();
+      })
       .then(() => {
         navigate(redirectTo, { replace: true });
       })
-      .catch(() => {
-        // Even if checkUserAuth fails, the token is set — allow navigation
-        navigate(redirectTo, { replace: true });
+      .catch((err) => {
+        fail(err instanceof Error ? err.message : 'Google sign-in exchange failed.');
       });
   }, [navigate, checkUserAuth]);
 

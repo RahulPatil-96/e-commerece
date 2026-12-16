@@ -3,7 +3,7 @@ import PageMeta from '@/components/PageMeta';
 import { Truck, PackageCheck, Timer, MapPin, RotateCcw } from 'lucide-react';
 
 const SHIPPING_METHODS = [
-  { title: 'Standard Shipping', time: '3–6 business days', cost: 'Free over ₹999 · ₹49 below', icon: Truck },
+  { title: 'Standard Shipping', time: '3–6 business days', cost: 'Free on orders of ₹999 or more · ₹49 below', icon: Truck },
   { title: 'Express Shipping', time: '1–3 business days', cost: '₹99 flat', icon: Timer },
   { title: 'Same-Day Delivery', time: 'Same day (metro cities)', cost: '₹199 · order before 2 PM', icon: PackageCheck },
 ];
@@ -30,7 +30,7 @@ const FAQs = [
 export default function Shipping() {
   return (
 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-20">
-      <PageMeta title="Shipping & Delivery" description="Shipping rates, delivery timelines, and tracking information for Swipe Stationery orders." />
+      <PageMeta title="Shipping & Delivery" description="Shipping rates, delivery timelines, and tracking information for Swipe4Gift Stationery orders." />
 
       <div className="mb-10 pb-6 border-b border-border">
         <div className="flex items-center gap-3 mb-3">

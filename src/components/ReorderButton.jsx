@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
  */
 export default function ReorderButton({ items, orderType = 'retail' }) {
   const [reordering, setReordering] = useState(false);
-  const { addItem, setMode } = useCart();
+  const { addItem, setMode, canSwitchMode } = useCart();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -23,11 +23,13 @@ export default function ReorderButton({ items, orderType = 'retail' }) {
 
     setReordering(true);
     try {
-      // Switch to the appropriate mode
-      if (orderType === 'wholesale' || orderType === 'b2b' || orderType === 'bulk') {
-        setMode('wholesale');
-      } else {
-        setMode('retail');
+      // Only admins can switch pricing modes manually; retail/wholesale users stay in their role mode
+      if (canSwitchMode) {
+        if (orderType === 'wholesale' || orderType === 'b2b' || orderType === 'bulk') {
+          setMode('wholesale');
+        } else {
+          setMode('retail');
+        }
       }
 
       // Add each item to cart

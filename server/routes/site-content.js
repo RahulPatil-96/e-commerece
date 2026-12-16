@@ -1,6 +1,7 @@
 import express from 'express';
 import { query } from '../db.js';
 import {
+  HOME_BANNERS,
   HOME_COLLECTIONS,
   HOME_MARQUEE_ITEMS,
   HOME_STATS,
@@ -21,6 +22,7 @@ import logger from '../utils/logger.js';
 const router = express.Router();
 
 const STATIC_CONTENT = {
+  home_banners: HOME_BANNERS,
   home_collections: HOME_COLLECTIONS,
   home_marquee_items: HOME_MARQUEE_ITEMS,
   home_stats: HOME_STATS,
@@ -43,12 +45,9 @@ const STATIC_CONTENT = {
 router.get('/', async (req, res) => {
   try {
     const result = await query('SELECT key, value FROM site_content');
-    const content = {};
+    const content = { ...STATIC_CONTENT };
     for (const row of result.rows) {
       content[row.key] = row.value;
-    }
-    if (Object.keys(content).length === 0) {
-      return res.json(STATIC_CONTENT);
     }
     return res.json(content);
   } catch (error) {

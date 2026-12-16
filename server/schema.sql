@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(50) NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin', 'b2b')),
+    role VARCHAR(50) NOT NULL DEFAULT 'retail' CHECK (role IN ('super_admin', 'admin', 'wholesale', 'retail')),
     is_verified BOOLEAN NOT NULL DEFAULT true,
     first_name VARCHAR(100),
     last_name VARCHAR(100),
@@ -33,8 +33,28 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Upgrade columns for existing databases if needed
-ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(50) NOT NULL DEFAULT 'user';
+-- Upgrade columns and migrate legacy roles ('user' -> 'retail', 'b2b' -> 'wholesale')
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(50) NOT NULL DEFAULT 'retail';
+DO $$
+DECLARE
+    constraint_name text;
+BEGIN
+    SELECT con.conname INTO constraint_name
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY(con.conkey)
+    WHERE rel.relname = 'users' AND att.attname = 'role' AND con.contype = 'c'
+    LIMIT 1;
+    IF constraint_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE users DROP CONSTRAINT %I', constraint_name);
+    END IF;
+END $$;
+UPDATE users SET role = 'retail' WHERE role = 'user' OR role IS NULL;
+UPDATE users SET role = 'wholesale' WHERE role = 'b2b';
+UPDATE users SET role = 'super_admin' WHERE LOWER(email) = 'admin@swipe.com';
+ALTER TABLE users ALTER COLUMN role SET DEFAULT 'retail';
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('super_admin', 'admin', 'wholesale', 'retail'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(100);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(100);
@@ -123,7 +143,7 @@ CREATE TABLE IF NOT EXISTS orders (
     total NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (total >= 0),
     payment_method VARCHAR(50) NOT NULL DEFAULT 'cod' CHECK (payment_method IN ('cod', 'card', 'upi', 'razorpay', 'stripe')),
     payment_status VARCHAR(50) NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'paid', 'failed', 'refunded')),
-    order_type VARCHAR(50) NOT NULL DEFAULT 'retail' CHECK (order_type IN ('retail', 'b2b', 'bulk')),
+    order_type VARCHAR(50) NOT NULL DEFAULT 'retail' CHECK (order_type IN ('retail', 'wholesale')),
     status VARCHAR(50) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'shipped', 'delivered', 'cancelled')),
     tracking_number VARCHAR(100),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -134,6 +154,33 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50) DEFAULT 'cod';
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status VARCHAR(50) DEFAULT 'pending';
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_type VARCHAR(50) DEFAULT 'retail';
+DO $$
+DECLARE
+    constraint_name text;
+BEGIN
+    SELECT con.conname INTO constraint_name
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY(con.conkey)
+    WHERE rel.relname = 'orders' AND att.attname = 'order_type' AND con.contype = 'c'
+    LIMIT 1;
+    IF constraint_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE orders DROP CONSTRAINT %I', constraint_name);
+    END IF;
+END $$;
+UPDATE orders SET order_type = 'wholesale' WHERE order_type IN ('b2b', 'bulk');
+UPDATE orders SET order_type = 'retail' WHERE order_type IS NULL OR order_type NOT IN ('retail', 'wholesale');
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_order_type_check;
+ALTER TABLE orders ADD CONSTRAINT orders_order_type_check CHECK (order_type IN ('retail', 'wholesale'));
+
+-- ----------------------------------------------------------------------------
+-- SCHEMA MIGRATIONS TRACKING TABLE
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) UNIQUE NOT NULL,
+    applied_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_number VARCHAR(100);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS state VARCHAR(100);
@@ -220,13 +267,48 @@ CREATE TABLE IF NOT EXISTS b2b_inquiries (
     products TEXT,
     quantity VARCHAR(100),
     message TEXT,
-    status VARCHAR(50) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'contacted', 'quoted', 'closed')),
+    status VARCHAR(50) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'contacted', 'quoted', 'approved', 'closed')),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 ALTER TABLE b2b_inquiries ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'new';
 ALTER TABLE b2b_inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+DO $$
+DECLARE
+    constraint_name text;
+BEGIN
+    SELECT con.conname INTO constraint_name
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY(con.conkey)
+    WHERE rel.relname = 'b2b_inquiries' AND att.attname = 'status' AND con.contype = 'c'
+    LIMIT 1;
+    IF constraint_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE b2b_inquiries DROP CONSTRAINT %I', constraint_name);
+    END IF;
+END $$;
+ALTER TABLE b2b_inquiries DROP CONSTRAINT IF EXISTS b2b_inquiries_status_check;
+ALTER TABLE b2b_inquiries ADD CONSTRAINT b2b_inquiries_status_check CHECK (status IN ('new', 'contacted', 'quoted', 'approved', 'closed'));
+
+-- ----------------------------------------------------------------------------
+-- 8b. AUDIT LOGS TABLE (Role promotions/demotions)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id SERIAL PRIMARY KEY,
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    target_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_email VARCHAR(255),
+    target_email VARCHAR(255),
+    action VARCHAR(100) NOT NULL DEFAULT 'role_change',
+    old_role VARCHAR(50) NOT NULL,
+    new_role VARCHAR(50) NOT NULL,
+    reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_logs_target_user_idx ON audit_logs (target_user_id);
 
 -- ----------------------------------------------------------------------------
 -- 9. CUSTOMIZATION RULES TABLE (Config Key-Value)

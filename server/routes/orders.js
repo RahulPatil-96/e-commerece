@@ -1,21 +1,69 @@
 import express from 'express';
-// import crypto from 'crypto';
-import { query } from '../db.js';
-import { pool } from '../db.js';
-import { authenticateToken, requireAuth, requireAdmin } from '../middleware/auth.js';
+import { z } from 'zod';
+import { query, pool } from '../db.js';
+import { authenticateToken, requireAuth } from '../middleware/auth.js';
 import { sendEmail } from '../utils/email.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
 router.use(authenticateToken);
 
-// Razorpay integration commented out — only Cash on Delivery is active
-// const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
-const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded'];
+export const ORDER_STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
+export const ALLOWED_STATUS_TRANSITIONS = {
+  pending: ['pending', 'processing', 'cancelled'],
+  processing: ['processing', 'shipped', 'cancelled'],
+  shipped: ['shipped', 'delivered'],
+  delivered: ['delivered'],
+  cancelled: ['cancelled'],
+};
+export const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded'];
 
 // Free shipping threshold (must match the frontend Cart logic).
 const FREE_SHIPPING_THRESHOLD = 999;
 const STANDARD_SHIPPING = 49;
+
+class BusinessError extends Error {
+  constructor(message, statusCode = 400) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+const orderItemInputSchema = z.object({
+  id: z.union([z.number(), z.string()]).optional(),
+  product_id: z.union([z.number(), z.string()]),
+  name: z.string().max(255).optional(),
+  qty: z.coerce.number().int().min(1).max(100000),
+  customization: z.any().nullable().optional(),
+});
+
+const createOrderSchema = z.object({
+  customer_name: z.string().trim().min(1, 'Customer name is required').max(255),
+  email: z.string().trim().email('Valid email is required').max(255),
+  phone: z.string().trim().max(50).optional().default(''),
+  address: z.string().trim().max(500).optional().default(''),
+  city: z.string().trim().max(100).optional().default(''),
+  pincode: z.string().trim().max(20).optional().default(''),
+  state: z.string().trim().max(100).optional().default(''),
+  items: z.array(orderItemInputSchema).min(1, 'Order must contain at least one item'),
+  order_type: z.enum(['retail', 'wholesale']).optional().default('retail'),
+  payment_method: z.string().optional().default('cod'),
+  payment_status: z.string().optional().default('pending'),
+  coupon_code: z.string().trim().max(50).nullable().optional(),
+});
+
+const updateOrderSchema = z.object({
+  status: z.string().optional(),
+  tracking_number: z.string().trim().max(100).optional(),
+  payment_status: z.string().optional(),
+  payment_reason: z.string().trim().max(255).optional(),
+});
+
+function normalizeRoleLocal(role) {
+  if (role === 'user' || !role) return 'retail';
+  if (role === 'b2b') return 'wholesale';
+  return role;
+}
 
 function formatOrder(row) {
   if (!row) return null;
@@ -39,20 +87,6 @@ function formatOrder(row) {
   };
 }
 
-/**
- * Verify a Razorpay payment signature. (Commented out while Razorpay is disabled)
- * expected = HMAC_SHA256(order_id + "|" + payment_id, key_secret)
- */
-// export function verifyRazorpaySignature({ order_id, payment_id, signature }) {
-//   if (!RAZORPAY_KEY_SECRET) return false;
-//   if (!order_id || !payment_id || !signature) return false;
-//   const expected = crypto
-//     .createHmac('sha256', RAZORPAY_KEY_SECRET)
-//     .update(`${order_id}|${payment_id}`)
-//     .digest('hex');
-//   return expected === signature;
-// }
-
 async function sendOrderConfirmationEmail(order) {
   const itemsHtml = order.items
     .map((item) => `<li>${item.qty} × ${item.name} @ ₹${item.price.toLocaleString('en-IN')}</li>`)
@@ -74,11 +108,10 @@ async function sendOrderConfirmationEmail(order) {
 router.get('/', requireAuth, async (req, res) => {
   try {
     const { sort, limit: queryLimit, page: queryPage } = req.query;
-    const limit = parseInt(queryLimit, 10) || 200;
-    const page = parseInt(queryPage, 10) || 1;
+    const limit = Math.min(200, Math.max(1, parseInt(String(queryLimit || '200'), 10) || 200));
+    const page = Math.max(1, parseInt(String(queryPage || '1'), 10) || 1);
     const offset = (page - 1) * limit;
 
-    // Support sort like "-created_date" (desc) or "created_date" (asc).
     let orderBy = 'created_at DESC';
     if (sort) {
       const s = String(sort);
@@ -91,19 +124,19 @@ router.get('/', requireAuth, async (req, res) => {
       }
     }
 
-    const whereSql = req.user.role === 'admin'
+    const role = normalizeRoleLocal(req.user.role);
+    const isAdmin = role === 'admin' || role === 'super_admin';
+    const whereSql = isAdmin
       ? ''
       : ' WHERE user_id = $1 OR LOWER(email) = LOWER($2)';
-    const whereParams = req.user.role === 'admin' ? [] : [req.user.id, req.user.email || ''];
+    const whereParams = isAdmin ? [] : [req.user.id, req.user.email || ''];
 
     const countSql = `SELECT COUNT(*)::int AS count FROM orders${whereSql}`;
-    const countParams = [...whereParams];
-    const countResult = await query(countSql, countParams);
+    const countResult = await query(countSql, [...whereParams]);
     const total = countResult.rows[0]?.count || 0;
 
     const sql = `SELECT * FROM orders${whereSql} ORDER BY ${orderBy} LIMIT $${whereParams.length + 1} OFFSET $${whereParams.length + 2}`;
-    const params = [...whereParams, limit, offset];
-    const result = await query(sql, params);
+    const result = await query(sql, [...whereParams, limit, offset]);
 
     const totalPages = Math.ceil(total / limit);
     return res.json({
@@ -121,6 +154,27 @@ router.get('/', requireAuth, async (req, res) => {
 router.post('/', requireAuth, async (req, res) => {
   const client = await pool.connect();
   try {
+    if (
+      req.body?.payment_status === 'paid' ||
+      req.body?.payment_method === 'razorpay' ||
+      req.body?.payment_method === 'stripe'
+    ) {
+      return res.status(400).json({ message: 'Online payments are currently disabled. Only Cash on Delivery is accepted.' });
+    }
+
+    let parsed;
+    try {
+      parsed = createOrderSchema.parse(req.body);
+    } catch (zodErr) {
+      if (zodErr instanceof z.ZodError) {
+        return res.status(400).json({
+          message: zodErr.errors[0]?.message || 'Invalid order details',
+          errors: zodErr.errors,
+        });
+      }
+      throw zodErr;
+    }
+
     const {
       customer_name,
       email,
@@ -131,54 +185,54 @@ router.post('/', requireAuth, async (req, res) => {
       state,
       items,
       order_type,
-      payment_method,
-      payment_status,
       coupon_code,
-      payment_id,
-      order_id,
-      razorpay_signature,
-    } = req.body;
+    } = parsed;
 
-    // Validate items array
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ message: 'Order must contain at least one item' });
-    }
-
-    const isWholesale = String(order_type || 'retail').toLowerCase() === 'wholesale';
-
-    // Razorpay verification commented out — only Cash on Delivery is accepted at checkout.
-    // Admins can mark payment as accepted ('paid') later via PUT /api/orders/:id (e.g. WhatsApp payment).
-    if (payment_status === 'paid') {
-      return res.status(400).json({ message: 'Online payments are currently disabled. Only Cash on Delivery is accepted.' });
-    }
-    /*
-    if (payment_status === 'paid') {
-      const verified = verifyRazorpaySignature({ order_id, payment_id, signature: razorpay_signature });
-      if (!verified) {
-        return res.status(400).json({ message: 'Payment verification failed' });
-      }
-    }
-    */
-
-    // Start transaction
     await client.query('BEGIN');
 
     try {
+      // Determine authoritative pricing mode from user's DB role
+      let userRole = normalizeRoleLocal(req.user.role);
+      if (req.user?.id) {
+        const userRoleRes = await client.query('SELECT role FROM users WHERE id = $1', [req.user.id]);
+        if (userRoleRes?.rows?.[0]?.role) {
+          userRole = normalizeRoleLocal(userRoleRes.rows[0].role);
+        }
+      }
+      const userIsAdmin = userRole === 'admin' || userRole === 'super_admin';
+      const isWholesale = userIsAdmin
+        ? String(order_type || 'retail').toLowerCase() === 'wholesale'
+        : userRole === 'wholesale';
+      const effectiveOrderType = isWholesale ? 'wholesale' : 'retail';
+
       // 1) Recompute totals from DB product prices.
       let subtotal = 0;
       const enrichedItems = [];
       for (const item of items) {
         const productResult = await client.query(
-          'SELECT id, name, price, wholesale_price, customization_price, stock FROM products WHERE id = $1 FOR UPDATE',
+          'SELECT id, name, price, wholesale_price, audience, bulk_min_qty, customization_price, stock FROM products WHERE id = $1 FOR UPDATE',
           [item.product_id]
         );
         if (productResult.rows.length === 0) {
-          throw new Error(`Product ${item.product_id} not found`);
+          throw new BusinessError(`Product ${item.product_id} not found`);
         }
         const product = productResult.rows[0];
-        const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+        const audience = product.audience || 'both';
+        if (!userIsAdmin) {
+          if (isWholesale && audience === 'retail') {
+            throw new BusinessError(`Product ${product.name} is not available for wholesale orders`);
+          }
+          if (!isWholesale && audience === 'wholesale') {
+            throw new BusinessError(`Product ${product.name} is only available for wholesale accounts`);
+          }
+        }
+        const qty = Math.max(1, parseInt(String(item.qty), 10) || 1);
+        const moq = Math.max(1, Number(product.bulk_min_qty) || 1);
+        if (isWholesale && qty < moq) {
+          throw new BusinessError(`Minimum wholesale quantity for ${product.name} is ${moq} units`);
+        }
         if (product.stock < qty) {
-          throw new Error(`Insufficient stock for product ${product.name}. Available: ${product.stock}, Requested: ${qty}`);
+          throw new BusinessError(`Insufficient stock for product ${product.name}. Available: ${product.stock}, Requested: ${qty}`);
         }
 
         const basePrice = isWholesale
@@ -197,7 +251,6 @@ router.post('/', requireAuth, async (req, res) => {
           customization: item.customization || null,
         });
 
-        // Deduct stock
         await client.query(
           'UPDATE products SET stock = stock - $1 WHERE id = $2',
           [qty, product.id]
@@ -218,19 +271,18 @@ router.post('/', requireAuth, async (req, res) => {
         );
         const coupon = couponResult.rows[0];
         if (!coupon) {
-          throw new Error('Coupon is invalid or expired');
+          throw new BusinessError('Coupon is invalid or expired');
         }
-        if (coupon.applicable_to !== 'all' && coupon.applicable_to !== order_type) {
-          throw new Error(`Coupon not applicable to ${order_type} orders`);
+        if (coupon.applicable_to !== 'all' && coupon.applicable_to !== effectiveOrderType) {
+          throw new BusinessError(`Coupon not applicable to ${effectiveOrderType} orders`);
         }
         if (coupon.min_order_value && subtotal < Number(coupon.min_order_value)) {
-          throw new Error(`Minimum order value of ₹${coupon.min_order_value} required`);
+          throw new BusinessError(`Minimum order value of ₹${coupon.min_order_value} required`);
         }
         discount = coupon.discount_type === 'percentage'
           ? Math.floor((subtotal * Number(coupon.discount_value)) / 100)
           : Math.min(Number(coupon.discount_value), subtotal);
 
-        // Increment usage only at order creation.
         await client.query(
           'UPDATE coupons SET current_uses = current_uses + 1 WHERE id = $1',
           [coupon.id]
@@ -238,7 +290,7 @@ router.post('/', requireAuth, async (req, res) => {
       }
 
       // 3) Compute shipping (must match the frontend Cart logic).
-      const shipping = subtotal > FREE_SHIPPING_THRESHOLD || subtotal === 0 ? 0 : STANDARD_SHIPPING;
+      const shipping = subtotal >= FREE_SHIPPING_THRESHOLD || subtotal === 0 ? 0 : STANDARD_SHIPPING;
       const total = Math.max(0, subtotal - discount + shipping);
 
       // 4) Insert order.
@@ -265,7 +317,7 @@ router.post('/', requireAuth, async (req, res) => {
           shipping,
           total,
           discount,
-          order_type || 'retail',
+          effectiveOrderType,
           'pending',
           req.user.id,
           'cod',
@@ -277,17 +329,18 @@ router.post('/', requireAuth, async (req, res) => {
         ]
       );
 
-      // Commit transaction
       await client.query('COMMIT');
 
       const newOrder = formatOrder(orderResult.rows[0]);
       sendOrderConfirmationEmail(newOrder);
       return res.status(201).json(newOrder);
     } catch (error) {
-      // Rollback on any error
       await client.query('ROLLBACK');
       logger.error('Order creation error (transaction rolled back):', { error: error.message });
-      return res.status(400).json({ message: error.message || 'Failed to place order' });
+      if (error instanceof BusinessError) {
+        return res.status(error.statusCode).json({ message: error.message });
+      }
+      return res.status(500).json({ message: 'Failed to place order' });
     }
   } catch (error) {
     logger.error('Create order error:', { error: error.message, stack: error.stack });
@@ -297,51 +350,100 @@ router.post('/', requireAuth, async (req, res) => {
   }
 });
 
-// PUT /api/orders/:id — Update order status / payment_status (admin only) or allow user to cancel.
-// When an order transitions to 'cancelled', the deducted stock is restored.
+// PUT /api/orders/:id — Update order status / payment_status (admin/super_admin) or cancel before shipping (owner).
+// - Enforces explicit state transitions: pending -> processing -> shipped -> delivered; cancellation only before shipping.
+// - Only super_admin can revert an accepted ('paid') payment or mark a payment as 'refunded'.
+// - Restores product stock when transitioning to 'cancelled'.
 router.put('/:id', requireAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     const { id } = req.params;
-    const { status, tracking_number, payment_status } = req.body;
+    const rawPaymentStatus = req.body?.payment_status;
 
-    if (payment_status !== undefined && !ALLOWED_PAYMENT_STATUSES.includes(payment_status)) {
-      client.release();
+    if (rawPaymentStatus !== undefined && !ALLOWED_PAYMENT_STATUSES.includes(rawPaymentStatus)) {
       return res.status(400).json({ message: 'Invalid payment status' });
     }
 
-    // Fetch the order
+    let parsed;
+    try {
+      parsed = updateOrderSchema.parse(req.body || {});
+    } catch (zodErr) {
+      if (zodErr instanceof z.ZodError) {
+        return res.status(400).json({ message: zodErr.errors[0]?.message || 'Invalid update payload' });
+      }
+      throw zodErr;
+    }
+
+    const { status, tracking_number, payment_status, payment_reason } = parsed;
+
+    if (status !== undefined && !ORDER_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Invalid order status' });
+    }
+
     const orderResult = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [id]);
     if (orderResult.rows.length === 0) {
-      client.release();
       return res.status(404).json({ message: 'Order not found' });
     }
 
     const order = orderResult.rows[0];
+    const actorRole = normalizeRoleLocal(req.user.role);
+    const isAdmin = actorRole === 'admin' || actorRole === 'super_admin';
+    const isSuperAdmin = actorRole === 'super_admin';
 
-    // Authorization check:
-    // - Only admins can update any order (including payment_status and tracking_number)
-    // - Regular users can only cancel their own orders
-    if (req.user.role !== 'admin') {
+    // Authorization check
+    if (!isAdmin) {
       if (order.user_id !== req.user.id) {
-        client.release();
         return res.status(403).json({ message: 'You can only update your own orders' });
       }
 
       if (payment_status !== undefined || tracking_number !== undefined) {
-        client.release();
         return res.status(403).json({ message: 'Only admins can update payment status or tracking' });
       }
 
-      // Users can only cancel pending orders
       if (status && status !== 'cancelled') {
-        client.release();
         return res.status(403).json({ message: 'Users can only cancel orders' });
       }
 
-      if (status === 'cancelled' && order.status !== 'pending') {
-        client.release();
-        return res.status(400).json({ message: 'Only pending orders can be cancelled' });
+      if (status === 'cancelled' && !['pending', 'processing'].includes(order.status)) {
+        return res.status(400).json({ message: 'Orders can only be cancelled before shipping' });
+      }
+    }
+
+    // Explicit order status transition rules
+    if (status !== undefined) {
+      const currentStatus = order.status || 'pending';
+      const allowedNext = ALLOWED_STATUS_TRANSITIONS[currentStatus] || [];
+      if (!allowedNext.includes(status)) {
+        return res.status(400).json({
+          message: `Cannot change order status from '${currentStatus}' to '${status}'`,
+        });
+      }
+    }
+
+    // Payment status transition & Super Admin governance rules
+    const isRevertingOrRefundingPaid =
+      order.payment_status === 'paid' &&
+      payment_status !== undefined &&
+      payment_status !== 'paid';
+
+    if (payment_status !== undefined) {
+      if (order.status === 'cancelled' && payment_status === 'paid') {
+        return res.status(400).json({ message: 'Cannot mark a cancelled order as paid' });
+      }
+      if (order.payment_status === 'refunded' && payment_status !== 'refunded') {
+        return res.status(400).json({ message: 'Refunded payments cannot be reopened' });
+      }
+      if (isRevertingOrRefundingPaid) {
+        if (!isSuperAdmin) {
+          return res.status(403).json({
+            message: 'Only Super Admin can revert or refund an accepted payment',
+          });
+        }
+        if (!['pending', 'refunded'].includes(payment_status)) {
+          return res.status(400).json({
+            message: 'Accepted payments can only be reverted to pending or marked as refunded',
+          });
+        }
       }
     }
 
@@ -368,7 +470,6 @@ router.put('/:id', requireAuth, async (req, res) => {
         }
       }
 
-      // Admin can update any field; users can only set status to 'cancelled'
       let sql = 'UPDATE orders SET updated_at = CURRENT_TIMESTAMP';
       const params = [];
 
@@ -376,11 +477,11 @@ router.put('/:id', requireAuth, async (req, res) => {
         params.push(status);
         sql += `, status = $${params.length}`;
       }
-      if (req.user.role === 'admin' && tracking_number !== undefined) {
+      if (isAdmin && tracking_number !== undefined) {
         params.push(tracking_number);
         sql += `, tracking_number = $${params.length}`;
       }
-      if (req.user.role === 'admin' && payment_status !== undefined) {
+      if (isAdmin && payment_status !== undefined) {
         params.push(payment_status);
         sql += `, payment_status = $${params.length}`;
       }
@@ -389,6 +490,23 @@ router.put('/:id', requireAuth, async (req, res) => {
       sql += ` WHERE id = $${params.length} RETURNING *`;
 
       const result = await client.query(sql, params);
+
+      if (isRevertingOrRefundingPaid) {
+        await client.query(
+          `INSERT INTO audit_logs (actor_id, target_user_id, actor_email, target_email, action, old_role, new_role, reason)
+           VALUES ($1, $2, $3, $4, 'payment_status_change', $5, $6, $7)`,
+          [
+            req.user.id,
+            order.user_id || null,
+            req.user.email || null,
+            order.email || null,
+            order.payment_status,
+            payment_status,
+            payment_reason || `Order #${order.id} payment status changed from ${order.payment_status} to ${payment_status}`,
+          ]
+        );
+      }
+
       await client.query('COMMIT');
       return res.json(formatOrder(result.rows[0]));
     } catch (error) {

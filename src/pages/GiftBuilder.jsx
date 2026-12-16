@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Plus, Minus, Gift, Sparkles, ArrowRight, X, Package, Wand2 } from 'lucide-react';
 import { apiClient } from '@/api/apiClient';
 import { useCart } from '@/lib/cartContext';
+import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/components/ui/use-toast';
 import { Image } from '@/components/ui/image';
 import PageMeta from '@/components/PageMeta';
@@ -13,8 +14,13 @@ import Reveal from '@/components/Reveal';
 
 export default function GiftBuilder() {
   const navigate = useNavigate();
-  const { addItem } = useCart();
+  const { addItem, mode, canSwitchMode } = useCart();
+  const { user } = useAuth();
   const { toast } = useToast();
+
+  const unitProductPrice = (/** @type {Product} */ p) => (
+    mode === 'wholesale' ? (p.wholesale_price ?? p.price ?? 0) : (p.price ?? 0)
+  );
   const [products, setProducts] = useState(/** @type {Product[]} */([]));
   const [loading, setLoading] = useState(true);
   const [occasion, setOccasion] = useState('');
@@ -43,11 +49,15 @@ export default function GiftBuilder() {
   }, []);
 
   useEffect(() => {
-    apiClient.entities.Product.list('-created_date', 50)
-      .then(data => setProducts((data || []).filter(p => (p.audience || 'both') !== 'wholesale')))
+    const params = canSwitchMode ? { audience: mode } : {};
+    apiClient.entities.Product.filter(params, '-created_date', 50)
+      .then(data => {
+        const allow = mode === 'wholesale' ? ['wholesale', 'both'] : ['retail', 'both'];
+        setProducts((data || []).filter(p => allow.includes(p.audience || 'both')));
+      })
       .catch(() => setProducts([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [mode, canSwitchMode, user?.role]);
 
   const isSelected = (/** @type {string | number} */ id) => selected.some(s => s.product.id === id);
 
@@ -69,7 +79,7 @@ export default function GiftBuilder() {
     setSelected(prev => prev.filter(s => s.product.id !== productId));
   };
 
-  const itemsTotal = selected.reduce((sum, s) => sum + s.product.price * s.qty, 0);
+  const itemsTotal = selected.reduce((sum, s) => sum + unitProductPrice(s.product) * s.qty, 0);
   const packagingPrice = packagingOptions.find(p => String(p.id) === String(packaging))?.price || 0;
   const cardPrice = addCard ? 49 : 0;
   const total = itemsTotal + packagingPrice + cardPrice;
@@ -89,7 +99,7 @@ export default function GiftBuilder() {
       occasion,
       packaging: packagingOptions.find(p => String(p.id) === String(packaging))?.label,
       message: addCard && message ? message : '',
-      items: selected.map(s => ({ name: s.product.name, qty: s.qty, price: s.product.price })),
+      items: selected.map(s => ({ name: s.product.name, qty: s.qty, price: unitProductPrice(s.product) })),
     });
     toast({ title: 'Gift set added to cart', description: `${itemCount} items · ${occasion}` });
     navigate('/cart');
@@ -179,7 +189,7 @@ export default function GiftBuilder() {
                         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{p.category}</p>
                         <h3 className="font-serif-display text-sm font-bold text-foreground leading-tight truncate">{p.name}</h3>
                         <div className="flex items-center justify-between pt-1">
-                          <span className="font-serif-display text-base font-bold text-foreground">₹{p.price.toLocaleString('en-IN')}</span>
+                          <span className="font-serif-display text-base font-bold text-foreground">₹{unitProductPrice(p).toLocaleString('en-IN')}</span>
                           <span className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
                             sel ? 'bg-accent text-white shadow-glow' : 'bg-secondary text-muted-foreground group-hover:bg-primary group-hover:text-white'
                           }`}>
@@ -225,7 +235,7 @@ export default function GiftBuilder() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-bold text-foreground truncate">{s.product.name}</p>
-                          <p className="text-[11px] text-muted-foreground">₹{s.product.price.toLocaleString('en-IN')}</p>
+                          <p className="text-[11px] text-muted-foreground">₹{unitProductPrice(s.product).toLocaleString('en-IN')}</p>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <button

@@ -152,10 +152,10 @@ export const apiClient = {
   },
 
   auth: {
-    loginViaEmailPassword: async (/** @type {string} */ email, /** @type {string} */ password) => {
+    loginViaEmailPassword: async (/** @type {string} */ email, /** @type {string} */ password, /** @type {string} */ website = '') => {
       const data = await request('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(website ? { website } : {}) }),
       });
       if (data?.access_token) {
         setToken(data.access_token);
@@ -163,10 +163,10 @@ export const apiClient = {
       return data;
     },
 
-    register: async (/** @type {{ email: string, password: string }} */ { email, password }) => {
+    register: async (/** @type {{ email: string, password: string, website?: string }} */ { email, password, website = '' }) => {
       const data = await request('/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(website ? { website } : {}) }),
       });
       if (data?.access_token) {
         setToken(data.access_token);
@@ -208,6 +208,17 @@ export const apiClient = {
 
     me: async () => {
       return request('/auth/me');
+    },
+
+    exchangeOAuthCode: async (/** @type {string} */ code) => {
+      const data = await request('/auth/oauth-exchange', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      });
+      if (data?.access_token) {
+        setToken(data.access_token);
+      }
+      return data;
     },
 
     logout: async () => {
@@ -336,6 +347,27 @@ export const apiClient = {
         }
       },
 
+      filterPaged: async (params = {}, sort = '-created_date', page = 1, limit = 20) => {
+        const queryParams = new URLSearchParams();
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== '') queryParams.set(k, String(v));
+        });
+        if (sort) queryParams.set('sort', sort);
+        queryParams.set('page', String(page));
+        queryParams.set('limit', String(limit));
+        const data = await request(`/products?${queryParams.toString()}`);
+        if (Array.isArray(data)) {
+          return {
+            products: data,
+            pagination: { page: 1, limit, total: data.length, totalPages: 1, hasNext: false, hasPrev: false },
+          };
+        }
+        return {
+          products: data?.products || [],
+          pagination: data?.pagination || { page, limit, total: 0, totalPages: 1, hasNext: false, hasPrev: false },
+        };
+      },
+
       get: async (/** @type {string | number} */ id) => {
         return request(`/products/${id}`);
       },
@@ -424,6 +456,12 @@ export const apiClient = {
         return request(`/inquiries/${id}`, {
           method: 'PUT',
           body: JSON.stringify(data),
+        });
+      },
+
+      promoteWholesale: async (/** @type {string | number} */ id) => {
+        return request(`/inquiries/${id}/promote-wholesale`, {
+          method: 'POST',
         });
       },
     },
@@ -525,6 +563,16 @@ updateRole: async (/** @type {string | number} */ id, /** @type {string} */ role
         return request(`/users/${id}`, {
           method: 'DELETE',
         });
+      },
+
+      auditLogs: async (limit = 100) => {
+        try {
+          const res = await request(`/users/audit-logs?limit=${limit}`);
+          return Array.isArray(res) ? res : [];
+        } catch (err) {
+          console.warn('apiClient: User.auditLogs failed', err);
+          return [];
+        }
       },
     },
 

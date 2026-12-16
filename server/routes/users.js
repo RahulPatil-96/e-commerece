@@ -2,21 +2,25 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { query } from '../db.js';
-import { authenticateToken, requireAuth, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken, requireAuth, requireAdmin, normalizeRole, isAdminRole, isSuperAdminRole } from '../middleware/auth.js';
+import { formatProduct } from './products.js';
 import { sendEmail } from '../utils/email.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
 router.use(authenticateToken);
 
+const ROLE_ENUM = ['retail', 'wholesale', 'admin', 'super_admin'];
+const ADMIN_MANAGEABLE_ROLES = ['retail', 'wholesale'];
+
 const roleSchema = z.object({
-  role: z.enum(['user', 'admin', 'b2b']),
+  role: z.enum(ROLE_ENUM),
 });
 
 const createUserSchema = z.object({
   email: z.string().email('Valid email is required'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
-  role: z.enum(['user', 'admin', 'b2b']).optional(),
+  role: z.enum(ROLE_ENUM).optional(),
 });
 
 const userUpdateSchema = z.object({
@@ -39,7 +43,7 @@ function formatUser(row) {
     first_name: row.first_name || '',
     last_name: row.last_name || '',
     phone: row.phone || '',
-    role: row.role,
+    role: normalizeRole(row.role),
     is_verified: row.is_verified,
     avatar_url: row.avatar_url || null,
     auth_provider: row.auth_provider || 'local',
@@ -47,28 +51,35 @@ function formatUser(row) {
   };
 }
 
-// GET /api/users — list all users (admin only)
+// GET /api/users — list all users (admin / super_admin)
 router.get('/', requireAdmin, async (req, res) => {
   try {
     const result = await query(
-      'SELECT id, email, role, is_verified, created_at FROM users ORDER BY created_at DESC'
+      'SELECT id, email, first_name, last_name, phone, role, is_verified, auth_provider, created_at FROM users ORDER BY created_at DESC'
     );
-    return res.json(result.rows);
+    return res.json(result.rows.map((row) => ({ ...row, role: normalizeRole(row.role) })));
   } catch (error) {
     logger.error('Fetch users error:', { error: error.message, stack: error.stack });
     res.status(500).json({ message: 'Failed to fetch users' });
   }
 });
 
-// POST /api/users — create a new user (admin only)
+// POST /api/users — create a new user (admin can create retail/wholesale; super_admin can create any role)
 router.post('/', requireAdmin, async (req, res) => {
   try {
     const { email, password, role } = createUserSchema.parse(req.body);
     const normalizedEmail = email.trim().toLowerCase();
-    const userRole = role || 'user';
+    const userRole = normalizeRole(role || 'retail');
+
+    if (!isSuperAdminRole(req.user.role) && !ADMIN_MANAGEABLE_ROLES.includes(userRole)) {
+      return res.status(403).json({
+        message: 'Only Super Admin can create Admin or Super Admin accounts',
+      });
+    }
+
     const passwordHash = await bcrypt.hash(password, 10);
 
-    const existing = await query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
+    const existing = await query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [normalizedEmail]);
     if (existing.rows.length > 0) {
       return res.status(400).json({ message: 'A user with this email already exists' });
     }
@@ -77,10 +88,13 @@ router.post('/', requireAdmin, async (req, res) => {
       'INSERT INTO users (email, password_hash, role, is_verified) VALUES ($1, $2, $3, TRUE) RETURNING id, email, role, is_verified, created_at',
       [normalizedEmail, passwordHash, userRole]
     );
-    return res.json(result.rows[0]);
+    return res.json({ ...result.rows[0], role: normalizeRole(result.rows[0].role) });
   } catch (error) {
     logger.error('Create user error:', { error: error.message, stack: error.stack });
-    res.status(400).json({ message: error.message || 'Failed to create user' });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid user input' });
+    }
+    res.status(400).json({ message: 'Failed to create user' });
   }
 });
 
@@ -414,9 +428,13 @@ router.delete('/me/addresses/:id', requireAuth, async (req, res) => {
 // WISHLIST ENDPOINTS
 // ============================================================================
 
-// GET /api/users/wishlist — Get user's wishlist
+// GET /api/users/wishlist — Get user's wishlist (role-filtered & role-priced)
 router.get('/wishlist', requireAuth, async (req, res) => {
   try {
+    const roleRes = await query('SELECT role FROM users WHERE id = $1', [req.user.id]);
+    const viewerRole = roleRes.rows[0] ? normalizeRole(roleRes.rows[0].role) : normalizeRole(req.user.role);
+    const isAdmin = isAdminRole(viewerRole);
+
     const result = await query(
       `SELECT p.* FROM products p
        INNER JOIN wishlist w ON p.id = w.product_id
@@ -424,7 +442,14 @@ router.get('/wishlist', requireAuth, async (req, res) => {
        ORDER BY w.created_at DESC`,
       [req.user.id]
     );
-    return res.json(result.rows);
+
+    const filtered = result.rows.filter((p) => {
+      if (isAdmin) return true;
+      const aud = p.audience || 'both';
+      return viewerRole === 'wholesale' ? aud !== 'retail' : aud !== 'wholesale';
+    });
+
+    return res.json(filtered.map((row) => formatProduct(row, viewerRole)));
   } catch (error) {
     logger.error('Fetch wishlist error:', { error: error.message, stack: error.stack });
     res.status(500).json({ message: 'Failed to fetch wishlist' });
@@ -485,69 +510,143 @@ router.get('/wishlist/check/:product_id', requireAuth, async (req, res) => {
 });
 
 // ============================================================================
-// ADMIN SINGLE-USER ENDPOINTS (admin only)
+// ADMIN AUDIT LOG & SINGLE-USER ENDPOINTS (admin only)
 // NOTE: These must be registered AFTER the /me and /wishlist routes above so
 // they don't shadow the personal account endpoints (e.g. GET /users/me).
 // ============================================================================
 
-// GET /api/users/:id — get single user (admin only)
+// GET /api/users/audit-logs — role change audit log (admin / super_admin)
+router.get('/audit-logs', requireAdmin, async (req, res) => {
+  try {
+    const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || '100'), 10) || 100));
+    const result = await query(
+      `SELECT al.id,
+              al.actor_id,
+              al.target_user_id,
+              COALESCE(actor.email, al.actor_email) AS actor_email,
+              COALESCE(target.email, al.target_email) AS target_email,
+              al.action,
+              al.old_role,
+              al.new_role,
+              al.reason,
+              al.created_at
+       FROM audit_logs al
+       LEFT JOIN users actor ON actor.id = al.actor_id
+       LEFT JOIN users target ON target.id = al.target_user_id
+       ORDER BY al.created_at DESC
+       LIMIT $1`,
+      [limit]
+    );
+    return res.json(result.rows);
+  } catch (error) {
+    logger.error('Fetch audit logs error:', { error: error.message, stack: error.stack });
+    res.status(500).json({ message: 'Failed to fetch audit logs' });
+  }
+});
+
+// GET /api/users/:id — get single user (admin / super_admin)
 router.get('/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const result = await query(
-      'SELECT id, email, role, is_verified, created_at FROM users WHERE id = $1',
+      'SELECT id, email, first_name, last_name, phone, role, is_verified, created_at FROM users WHERE id = $1',
       [id]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'User not found' });
     }
-    return res.json(result.rows[0]);
+    return res.json({ ...result.rows[0], role: normalizeRole(result.rows[0].role) });
   } catch (error) {
     logger.error('Fetch user error:', { error: error.message, stack: error.stack });
     res.status(500).json({ message: 'Failed to fetch user' });
   }
 });
 
-// PUT /api/users/:id/role — update user role (admin only)
+// PUT /api/users/:id/role — promote or demote user role
+// - Admin: can promote/demote ONLY between 'retail' and 'wholesale'
+// - Super Admin: can promote/demote any other user across all roles
 router.put('/:id/role', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { role } = roleSchema.parse(req.body);
 
-    const result = await query(
-      'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, email, role, is_verified, created_at',
-      [role, id]
-    );
-    if (result.rows.length === 0) {
+    if (String(req.user.id) === String(id)) {
+      return res.status(400).json({ message: 'You cannot change your own role' });
+    }
+
+    const existingResult = await query('SELECT id, email, role FROM users WHERE id = $1', [id]);
+    if (existingResult.rows.length === 0) {
       return res.status(404).json({ message: 'User not found' });
     }
-    return res.json(result.rows[0]);
+
+    const targetRole = normalizeRole(existingResult.rows[0].role);
+    const nextRole = normalizeRole(role);
+    const actorIsSuperAdmin = isSuperAdminRole(req.user.role);
+
+    if (!actorIsSuperAdmin) {
+      if (!ADMIN_MANAGEABLE_ROLES.includes(targetRole) || !ADMIN_MANAGEABLE_ROLES.includes(nextRole)) {
+        return res.status(403).json({
+          message: 'Admins can only promote or demote between retail and wholesale users',
+        });
+      }
+    }
+
+    const result = await query(
+      'UPDATE users SET role = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING id, email, role, is_verified, created_at',
+      [nextRole, id]
+    );
+
+    if (targetRole !== nextRole) {
+      await query(
+        `INSERT INTO audit_logs (actor_id, target_user_id, actor_email, target_email, action, old_role, new_role, reason)
+         VALUES ($1, $2, $3, $4, 'role_change', $5, $6, $7)`,
+        [
+          req.user.id,
+          existingResult.rows[0].id,
+          req.user.email || null,
+          existingResult.rows[0].email || null,
+          targetRole,
+          nextRole,
+          typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 255) : null,
+        ]
+      );
+    }
+
+    return res.json({ ...result.rows[0], role: normalizeRole(result.rows[0].role) });
   } catch (error) {
     logger.error('Update user role error:', { error: error.message, stack: error.stack });
-    res.status(400).json({ message: error.message || 'Failed to update user role' });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Invalid role selected', errors: error.errors });
+    }
+    res.status(400).json({ message: 'Failed to update user role' });
   }
 });
 
-// PUT /api/users/:id/verify — verify a user / bypass email verification (admin only)
+// PUT /api/users/:id/verify — verify a user / bypass email verification (admin / super_admin)
 router.put('/:id/verify', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
+
+    const existingResult = await query('SELECT id, role FROM users WHERE id = $1', [id]);
+    if (existingResult.rows.length === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    if (!isSuperAdminRole(req.user.role) && isAdminRole(existingResult.rows[0].role)) {
+      return res.status(403).json({ message: 'Only Super Admin can modify Admin accounts' });
+    }
 
     const result = await query(
       'UPDATE users SET is_verified = TRUE WHERE id = $1 RETURNING id, email, role, is_verified, created_at',
       [id]
     );
-    if (result.rows.length === 0) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-    return res.json(result.rows[0]);
+    return res.json({ ...result.rows[0], role: normalizeRole(result.rows[0].role) });
   } catch (error) {
     logger.error('Verify user error:', { error: error.message, stack: error.stack });
     res.status(500).json({ message: 'Failed to verify user' });
   }
 });
 
-// DELETE /api/users/:id — delete user (admin only)
+// DELETE /api/users/:id — delete user (admin can delete retail/wholesale; super_admin can delete any other user)
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
@@ -557,10 +656,15 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       return res.status(400).json({ message: 'Cannot delete your own account' });
     }
 
-    const result = await query('DELETE FROM users WHERE id = $1 RETURNING id', [id]);
-    if (result.rows.length === 0) {
+    const existingResult = await query('SELECT id, role FROM users WHERE id = $1', [id]);
+    if (existingResult.rows.length === 0) {
       return res.status(404).json({ message: 'User not found' });
     }
+    if (!isSuperAdminRole(req.user.role) && isAdminRole(existingResult.rows[0].role)) {
+      return res.status(403).json({ message: 'Only Super Admin can delete Admin accounts' });
+    }
+
+    await query('DELETE FROM users WHERE id = $1 RETURNING id', [id]);
     return res.json({ success: true, message: 'User deleted successfully' });
   } catch (error) {
     logger.error('Delete user error:', { error: error.message, stack: error.stack });

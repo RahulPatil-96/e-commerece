@@ -1,6 +1,7 @@
 import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '@/api/apiClient';
+import { normalizeRole } from '@/lib/roles';
 
 /** @typedef {{ user: any, isAuthenticated: boolean, isLoadingAuth: boolean, isLoadingPublicSettings: boolean, authError: any, authChecked: boolean, login: (email: string, password: string) => Promise<any>, register: (data: any) => Promise<any>, logout: () => Promise<void>, navigateToLogin: () => void, checkUserAuth: () => Promise<void>, checkAppState: () => Promise<void> }} AuthContextValue */
 /** @type {React.Context<AuthContextValue | null>} */
@@ -40,7 +41,7 @@ export const AuthProvider = ({ children }) => {
     try {
       setIsLoadingAuth(true);
       const currentUser = await apiClient.auth.me();
-      setUser(currentUser);
+      setUser(currentUser ? { ...currentUser, role: normalizeRole(currentUser.role) } : null);
       setIsAuthenticated(true);
       setIsLoadingAuth(false);
       setAuthChecked(true);
@@ -56,13 +57,13 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const login = useCallback(async (/** @type {string} */ email, /** @type {string} */ password) => {
-    const res = await apiClient.auth.loginViaEmailPassword(email, password);
+  const login = useCallback(async (/** @type {string} */ email, /** @type {string} */ password, /** @type {string} */ website = '') => {
+    const res = await apiClient.auth.loginViaEmailPassword(email, password, website);
     await checkUserAuth();
     return res;
   }, [checkUserAuth]);
 
-  const register = useCallback(async (/** @type {{ email: string, password: string }} */ data) => {
+  const register = useCallback(async (/** @type {{ email: string, password: string, website?: string }} */ data) => {
     const res = await apiClient.auth.register(data);
     await checkUserAuth();
     return res;

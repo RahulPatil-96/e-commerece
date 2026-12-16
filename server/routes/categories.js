@@ -63,7 +63,10 @@ router.post('/', authenticateToken, requireAdmin, async (req, res) => {
     return res.json(formatCategory(result.rows[0]));
   } catch (error) {
     logger.error('Create category error:', { error: error.message, stack: error.stack });
-    res.status(400).json({ message: error.message || 'Failed to create category' });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid category data' });
+    }
+    res.status(400).json({ message: 'Failed to create category' });
   }
 });
 
@@ -100,7 +103,10 @@ router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
     return res.json(formatCategory(result.rows[0]));
   } catch (error) {
     logger.error('Update category error:', { error: error.message, stack: error.stack });
-    res.status(400).json({ message: error.message || 'Failed to update category' });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.errors[0]?.message || 'Invalid category data' });
+    }
+    res.status(400).json({ message: 'Failed to update category' });
   }
 });
 

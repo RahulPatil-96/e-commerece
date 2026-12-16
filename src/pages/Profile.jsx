@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Mail, Phone, Calendar, Shield, Package, MapPin, KeyRound, Loader2, Save, CheckCircle2, AlertCircle, ChevronRight, ShoppingBag, LogOut, Plus, Pencil, Trash2, Star } from 'lucide-react';
+import { User, Mail, Phone, Calendar, Shield, Package, MapPin, KeyRound, Loader2, Save, CheckCircle2, AlertCircle, ChevronRight, ShoppingBag, LogOut, Plus, Pencil, Trash2, Star, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
+import { isAdminRole, normalizeRole, ROLE_LABELS } from '@/lib/roles';
 import { apiClient } from '@/api/apiClient';
 import { useToast } from '@/components/ui/use-toast';
 import PageMeta from '@/components/PageMeta';
@@ -30,6 +31,7 @@ export default function Profile() {
   /** @type {[ProfileUser | null, import('react').Dispatch<import('react').SetStateAction<ProfileUser | null>>]} */
   const [profile, setProfile] = useState(/** @type {ProfileUser | null} */ (null));
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [orderCount, setOrderCount] = useState(0);
@@ -39,34 +41,52 @@ export default function Profile() {
   const [pwdError, setPwdError] = useState('');
   const [addresses, setAddresses] = useState(/** @type {SavedAddress[]} */ ([]));
   const [addressesLoading, setAddressesLoading] = useState(true);
+  const [addressesError, setAddressesError] = useState('');
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState(/** @type {string | number | null} */ (null));
   const [savingAddress, setSavingAddress] = useState(false);
   const [addressToDelete, setAddressToDelete] = useState(/** @type {SavedAddress | null} */ (null));
   const [deletingAddress, setDeletingAddress] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [addressErrors, setAddressErrors] = useState(/** @type {Record<string, string>} */ ({}));
   const [addressForm, setAddressForm] = useState(/** @type {SavedAddress} */ (DEFAULT_ADDRESS_FORM));
 
-  useEffect(() => {
-    let mounted = true;
+  const loadProfile = useCallback(async () => {
     setLoading(true);
-    apiClient.entities.User.getMe()
-      .then(data => {
-        if (!mounted) return;
-        setProfile(data);
-        setForm({
-          first_name: data.first_name || '',
-          last_name: data.last_name || '',
-          phone: data.phone || '',
-        });
-      })
-      .catch(() => {
-        if (mounted) toast({ title: 'Failed to load profile', variant: 'destructive' });
-      })
-      .finally(() => mounted && setLoading(false));
-    return () => { mounted = false; };
-     
+    setProfileError('');
+    try {
+      const data = await apiClient.entities.User.getMe();
+      setProfile(data);
+      setForm({
+        first_name: data.first_name || '',
+        last_name: data.last_name || '',
+        phone: data.phone || '',
+      });
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Unable to load profile information.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  const loadAddresses = useCallback(async () => {
+    setAddressesLoading(true);
+    setAddressesError('');
+    try {
+      const data = await apiClient.entities.User.addresses.list();
+      setAddresses(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setAddressesError(err instanceof Error ? err.message : 'Unable to load saved addresses.');
+    } finally {
+      setAddressesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   useEffect(() => {
     apiClient.entities.Order.list('-created_date', 200)
@@ -76,14 +96,29 @@ export default function Profile() {
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-    apiClient.entities.User.addresses.list()
-      .then(data => { if (mounted) setAddresses(Array.isArray(data) ? data : []); })
-      .catch(() => { if (mounted) toast({ title: 'Failed to load addresses', variant: 'destructive' }); })
-      .finally(() => mounted && setAddressesLoading(false));
-    return () => { mounted = false; };
-     
-  }, []);
+    loadAddresses();
+  }, [loadAddresses]);
+
+  const handleConfirmDeleteAccount = async () => {
+    setDeletingAccount(true);
+    try {
+      await apiClient.entities.User.deleteAccount(
+        profile?.auth_provider === 'google' ? {} : { password: deletePassword }
+      );
+      setDeleteAccountOpen(false);
+      toast({ title: 'Account deleted', description: 'Your account has been permanently removed.' });
+      await logout();
+      navigate('/');
+    } catch (err) {
+      toast({
+        title: 'Could not delete account',
+        description: err instanceof Error ? err.message : 'Please verify your password and try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
 
   const handleSaveProfile = async (/** @type {React.FormEvent} */ e) => {
     e.preventDefault();
@@ -269,8 +304,8 @@ export default function Profile() {
 
   if (loading) {
     return (
-<div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 md:py-20">
-        <PageMeta title="My Profile" description="Manage your Swipe account profile and settings." />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 md:py-20">
+        <PageMeta title="My Profile" description="Manage your Swipe4Gift account profile and settings." />
         <div className="h-10 bg-secondary animate-pulse rounded-md w-48 mb-8" />
         <div className="space-y-6">
           {[...Array(3)].map((_, i) => <div key={i} className="h-40 bg-card border border-border rounded-2xl animate-pulse p-6" />)}
@@ -279,9 +314,27 @@ export default function Profile() {
     );
   }
 
+  if (profileError && !profile) {
+    return (
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-24 text-center space-y-4">
+        <PageMeta title="My Profile" description="Manage your Swipe4Gift account profile and settings." />
+        <AlertCircle className="w-10 h-10 text-destructive mx-auto" />
+        <h1 className="font-display text-2xl font-medium">Unable to load profile</h1>
+        <p className="text-sm text-muted-foreground">{profileError}</p>
+        <button
+          type="button"
+          onClick={loadProfile}
+          className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-6 py-3 rounded-full text-sm font-medium hover:bg-accent transition-colors"
+        >
+          <RefreshCw className="w-4 h-4" /> Retry
+        </button>
+      </div>
+    );
+  }
+
   return (
 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-16">
-      <PageMeta title="My Profile" description="View and manage your Swipe account information, profile details, and settings." />
+      <PageMeta title="My Profile" description="View and manage your Swipe4Gift account information, profile details, and settings." />
 
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
@@ -316,7 +369,7 @@ export default function Profile() {
               <p className="text-sm text-muted-foreground">{profile?.email}</p>
               <div className="flex flex-wrap gap-2 mt-3">
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-accent-soft text-accent">
-                  <Shield className="w-3 h-3" /> {profile?.role === 'admin' ? 'Administrator' : 'Member'}
+                  <Shield className="w-3 h-3" /> {ROLE_LABELS[normalizeRole(profile?.role)]}
                 </span>
                 {profile?.is_verified && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600">
@@ -341,6 +394,12 @@ export default function Profile() {
           <div className="bg-card rounded-2xl border border-border/60 shadow-soft overflow-hidden">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-6 pt-5 pb-2">Quick Links</h3>
             <div className="divide-y divide-border">
+              {isAdminRole(profile?.role) && (
+                <Link to="/admin" className="flex items-center gap-3 px-6 py-3.5 text-sm font-medium text-accent hover:bg-secondary/50 transition-colors group">
+                  <Shield className="w-4 h-4 text-accent" /> Admin Dashboard
+                  <ChevronRight className="w-4 h-4 ml-auto text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+                </Link>
+              )}
               <Link to="/orders" className="flex items-center gap-3 px-6 py-3.5 text-sm font-medium hover:bg-secondary/50 transition-colors group">
                 <Package className="w-4 h-4 text-accent" /> My Orders
                 <ChevronRight className="w-4 h-4 ml-auto text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
@@ -518,6 +577,17 @@ export default function Profile() {
             {addressesLoading ? (
               <div className="space-y-3">
                 {[...Array(2)].map((_, i) => <div key={i} className="h-20 bg-secondary/50 rounded-xl animate-pulse" />)}
+              </div>
+            ) : addressesError ? (
+              <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 flex items-center justify-between gap-3">
+                <p className="text-xs text-destructive">{addressesError}</p>
+                <button
+                  type="button"
+                  onClick={loadAddresses}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-accent transition-colors shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3" /> Retry
+                </button>
               </div>
             ) : addresses.length === 0 && !showAddressForm ? (
               <p className="text-sm text-muted-foreground">
@@ -722,6 +792,41 @@ export default function Profile() {
               <p>Your saved addresses appear here. They can be selected at checkout to prefill your shipping details.</p>
             </div>
           </div>
+
+          {/* Danger Zone: Delete Account */}
+          <div className="bg-card rounded-2xl border border-destructive/30 shadow-soft p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Trash2 className="w-5 h-5 text-destructive" />
+              <h2 className="font-display text-lg font-medium text-destructive">Delete Account</h2>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Permanently delete your account, saved addresses, and profile preferences. Historical order invoices remain retained for legal compliance.
+            </p>
+            {profile?.auth_provider !== 'google' && (
+              <div>
+                <label htmlFor="delete-account-password" className="text-xs font-medium text-muted-foreground mb-1.5 block">
+                  Confirm Password to Delete Account
+                </label>
+                <input
+                  id="delete-account-password"
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full max-w-sm px-3.5 py-2.5 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-destructive"
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setDeleteAccountOpen(true)}
+              disabled={profile?.auth_provider !== 'google' && !deletePassword.trim()}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-destructive text-destructive-foreground text-xs font-semibold hover:bg-destructive/90 transition-colors disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete My Account
+            </button>
+          </div>
         </div>
       </div>
       <ConfirmDialog
@@ -735,6 +840,17 @@ export default function Profile() {
         destructive
         loading={deletingAddress}
         onConfirm={confirmDeleteAddress}
+      />
+      <ConfirmDialog
+        open={deleteAccountOpen}
+        onOpenChange={setDeleteAccountOpen}
+        title="Permanently delete your account?"
+        description="This will erase your profile, saved addresses, and active session immediately. This action cannot be undone."
+        confirmLabel="Yes, delete account"
+        cancelLabel="Keep account"
+        destructive
+        loading={deletingAccount}
+        onConfirm={handleConfirmDeleteAccount}
       />
     </div>
   );

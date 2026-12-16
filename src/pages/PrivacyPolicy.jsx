@@ -5,7 +5,7 @@ import { ShieldCheck, Mail, Lock, Eye } from 'lucide-react';
 export default function PrivacyPolicy() {
   return (
 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-20">
-      <PageMeta title="Privacy Policy" description="How Swipe Stationery collects, uses, and protects your personal information." />
+      <PageMeta title="Privacy Policy" description="How Swipe4Gift collects, uses, and protects your personal information." />
 
       <div className="mb-10 pb-6 border-b border-border">
         <div className="flex items-center gap-3 mb-3">
@@ -99,7 +99,7 @@ export default function PrivacyPolicy() {
 
         <div className="pt-6 border-t border-border flex items-center gap-2 text-xs text-muted-foreground">
           <Mail className="w-3.5 h-3.5" />
-          hello@swipe.co · Swipe & Co., Bengaluru, India
+          hello@swipe.co · Swipe 4 Gift, Pune, India
         </div>
       </div>
 

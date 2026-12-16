@@ -12,6 +12,7 @@ export default function Register() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [website, setWebsite] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -37,10 +38,10 @@ export default function Register() {
     }
     setLoading(true);
     try {
-      await authRegister({ email, password });
+      await authRegister({ email, password, website });
       toast({
         title: "Account created!",
-        description: "Welcome to Swipe Stationery.",
+        description: "Welcome to Swipe4Gift Stationery.",
       });
       navigate("/");
     } catch (err) {
@@ -71,6 +72,18 @@ export default function Register() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="hidden" aria-hidden="true">
+          <label htmlFor="register-website">Website</label>
+          <input
+            id="register-website"
+            name="website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+        </div>
         <div className="space-y-2">
           <Label htmlFor="email">Email</Label>
           <div className="relative">
