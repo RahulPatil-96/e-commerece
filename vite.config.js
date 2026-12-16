@@ -55,7 +55,7 @@ export default defineConfig({
           // Charts
           'vendor-charts': ['recharts'],
           // Rich-text / markdown
-          'vendor-editor': ['react-quill', 'react-markdown'],
+          'vendor-editor': ['react-markdown'],
         },
       },
     },
