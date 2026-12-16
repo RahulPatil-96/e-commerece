@@ -20,7 +20,7 @@ vi.mock('../../middleware/auth.js', () => ({
 }));
 
 vi.mock('../../utils/email.js', () => ({
-  sendEmail: vi.fn(async () => {}),
+  sendEmail: vi.fn(async () => { }),
 }));
 
 vi.mock('../../utils/logger.js', () => ({
@@ -458,6 +458,8 @@ describe('orders routes (COD & admin payment acceptance)', () => {
     expect(superRes.body.payment_status).toBe('refunded');
     const auditCall = mockClient.query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO audit_logs'));
     expect(auditCall).toBeTruthy();
-    expect(auditCall[1][3]).toBe('order_payment_refunded');
+    expect(auditCall[0]).toContain("'payment_status_change'");
+    expect(auditCall[1][4]).toBe('paid');
+    expect(auditCall[1][5]).toBe('refunded');
   });
 });
